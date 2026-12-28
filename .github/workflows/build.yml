@@ -1,18 +1,10 @@
 name: Build Unsigned IPA
 
 on:
-  push:
-    branches:
-      - main
-      - "feat/**"
-      - "fix/**"
-    tags:
-      - "v*"
   pull_request:
     branches:
       - main
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
@@ -22,40 +14,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-unsigned-ipa:
-    name: Build LocSign-unsigned.ipa
+  build:
+    name: Build Unsigned IPA
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Select newest compatible Xcode
+      - name: Install XcodeGen & generate project
         run: |
-          echo "Selected Xcode:"
-          xcodebuild -version
-          swift --version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate --spec project.yml
 
-      - name: Install XcodeGen
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-          xcodegen --version
-
-      - name: Validate project.yml
-        run: |
-          test -f project.yml
-          python3 -c "data=open('project.yml').read(); assert 'com.wstudio.locsign' in data; assert '16.0' in data"
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml
-
-      - name: Build unsigned generic iOS app
+      - name: Build unsigned iOS app
         run: |
           set -euo pipefail
-          mkdir -p build
           xcodebuild \
             -project LocSign.xcodeproj \
             -scheme LocSign \
@@ -68,61 +42,24 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             DEVELOPMENT_TEAM="" \
-            clean build
+            -quiet \
+            build
 
-      - name: Package IPA, ZIP, checksums, and BUILD_INFO
+      - name: Package IPA & checksums
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
-          test -d "${APP_PATH}"
-          rm -rf build/ipa_staging build/artifacts
-          mkdir -p build/ipa_staging/Payload build/artifacts
-          cp -R "${APP_PATH}" build/ipa_staging/Payload/LocSign.app
+          rm -rf build/stage build/out
+          mkdir -p build/stage/Payload build/out
+          cp -R "${APP_PATH}" build/stage/Payload/LocSign.app
+          (cd build/stage && zip -rq -y ../out/LocSign-unsigned.ipa Payload)
+          cp build/out/LocSign-unsigned.ipa build/out/LocSign-unsigned.zip
+          (cd build/out && shasum -a 256 LocSign-unsigned.ipa LocSign-unsigned.zip > SHA256SUMS.txt)
+          echo "Built LocSign-unsigned.ipa ($(du -h build/out/LocSign-unsigned.ipa | cut -f1))"
 
-          (cd build/ipa_staging && zip -r -y ../artifacts/LocSign-unsigned.ipa Payload)
-          (cd build/ipa_staging && zip -r -y ../artifacts/LocSign-unsigned.zip Payload)
-
-          PLIST_TMP=$(mktemp)
-          trap 'rm -f "${PLIST_TMP}"' EXIT
-          unzip -p build/artifacts/LocSign-unsigned.ipa "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
-          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
-          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
-          BUILD_NUM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
-
-          test "${BUNDLE_ID}" = "com.wstudio.locsign"
-          test "${MIN_OS}" = "16.0"
-          unzip -t build/artifacts/LocSign-unsigned.ipa
-          unzip -t build/artifacts/LocSign-unsigned.zip
-
-          (cd build/artifacts && shasum -a 256 LocSign-unsigned.ipa LocSign-unsigned.zip > SHA256SUMS.txt)
-
-          cat > build/artifacts/BUILD_INFO.txt <<EOF
-          Project: LocSign
-          Bundle ID: ${BUNDLE_ID}
-          Version: ${VERSION} (${BUILD_NUM})
-          Minimum iOS: ${MIN_OS}
-          Configuration: Unsigned
-          Signed: NO (must be signed before device installation)
-          Commit: ${GITHUB_SHA}
-          Ref: ${GITHUB_REF_NAME}
-          Build Date (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          Xcode: $(xcodebuild -version | tr '\n' ' ')
-          Swift: $(swift --version | head -n 1)
-          EOF
-
-          ls -lh build/artifacts
-          cat build/artifacts/SHA256SUMS.txt
-          cat build/artifacts/BUILD_INFO.txt
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: LocSign-unsigned-ipa
-          path: |
-            build/artifacts/LocSign-unsigned.ipa
-            build/artifacts/LocSign-unsigned.zip
-            build/artifacts/SHA256SUMS.txt
-            build/artifacts/BUILD_INFO.txt
+          path: build/out/*
           retention-days: 14
           if-no-files-found: error

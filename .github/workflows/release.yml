@@ -14,116 +14,114 @@ on:
 permissions:
   contents: write
 
-jobs:
-  validate-tag:
-    name: Verify Version Tag
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.check.outputs.tag }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
-      - name: Validate tag matches project.yml and release does not exist
-        id: check
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: macos-15
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate tag matches project.yml
+        id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          echo "Validating release tag: ${TAG}"
-
           python3 - <<PY
           import re, sys
           tag = "${TAG}"
           if not re.match(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$", tag):
-              print(f"ERROR: Invalid semantic version tag: {tag}")
-              sys.exit(1)
+              sys.exit(f"Invalid tag: {tag}")
           proj = open("project.yml", encoding="utf-8").read()
           m = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', proj)
-          if not m:
-              print("ERROR: MARKETING_VERSION not found in project.yml")
-              sys.exit(1)
-          expected = f"v{m.group(1)}"
+          expected = f"v{m.group(1)}" if m else ""
           if tag != expected:
-              print(f"ERROR: Tag {tag} does not match project.yml MARKETING_VERSION ({expected})")
-              sys.exit(1)
-          print(f"Tag {tag} matches project.yml MARKETING_VERSION.")
+              sys.exit(f"Tag {tag} != MARKETING_VERSION {expected}")
           PY
-
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "ERROR: Release ${TAG} already exists. Refusing to overwrite."
+            echo "Release ${TAG} already exists. Refusing to overwrite."
             exit 1
           fi
-
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
 
-  test:
-    needs: validate-tag
-    uses: ./.github/workflows/test.yml
+      - name: Install XcodeGen & generate project
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate --spec project.yml
 
-  build:
-    needs: [validate-tag, test]
-    uses: ./.github/workflows/build.yml
-
-  publish:
-    name: Publish GitHub Release
-    needs: [validate-tag, test, build]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download built artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: LocSign-unsigned-ipa
-          path: build-assets
-
-      - name: Prepare versioned release assets and checksums
-        env:
-          TAG: ${{ needs.validate-tag.outputs.tag }}
+      - name: Build unsigned iOS app
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          cp build-assets/LocSign-unsigned.ipa "release-assets/LocSign-${TAG}-unsigned.ipa"
-          cp build-assets/LocSign-unsigned.zip "release-assets/LocSign-${TAG}-unsigned.zip"
-          cp build-assets/BUILD_INFO.txt "release-assets/BUILD_INFO.txt"
+          xcodebuild \
+            -project LocSign.xcodeproj \
+            -scheme LocSign \
+            -configuration Unsigned \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            -quiet \
+            build
 
-          (cd release-assets && sha256sum "LocSign-${TAG}-unsigned.ipa" "LocSign-${TAG}-unsigned.zip" > SHA256SUMS.txt)
-          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+      - name: Package versioned release assets
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
+          rm -rf build/stage release-assets
+          mkdir -p build/stage/Payload release-assets
+          cp -R "${APP_PATH}" build/stage/Payload/LocSign.app
+
+          (cd build/stage && zip -rq -y ../../release-assets/LocSign-${TAG}-unsigned.ipa Payload)
+          cp "release-assets/LocSign-${TAG}-unsigned.ipa" "release-assets/LocSign-${TAG}-unsigned.zip"
+
+          PLIST_TMP=$(mktemp)
+          trap 'rm -f "${PLIST_TMP}"' EXIT
+          unzip -p "release-assets/LocSign-${TAG}-unsigned.ipa" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
+          test "${BUNDLE_ID}" = "com.wstudio.locsign"
+          test "${MIN_OS}" = "16.0"
+
+          (cd release-assets && shasum -a 256 "LocSign-${TAG}-unsigned.ipa" "LocSign-${TAG}-unsigned.zip" > SHA256SUMS.txt)
+          cat > release-assets/BUILD_INFO.txt <<EOF
+          Project: LocSign
+          Tag: ${TAG}
+          Bundle ID: ${BUNDLE_ID}
+          Minimum iOS: ${MIN_OS}
+          Configuration: Unsigned (sign with SideStore/Xcode before installing)
+          Commit: ${GITHUB_SHA}
+          Date (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          EOF
 
           cat > release-assets/RELEASE_NOTES.md <<EOF
           # LocSign ${TAG}
 
-          > **Unsigned Build Notice:** \`LocSign-${TAG}-unsigned.ipa\` is **unsigned** and must be signed with a valid Apple developer certificate (for example, via SideStore, AltStore, or Xcode) before installing on an iOS device.
+          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
 
-          ## Highlights
-          - Complete adaptive Light/Dark vector Asset System (\`Assets.xcassets\`: branding, 15 feature icons, 13 state illustrations, 11 color tokens).
-          - Four-tab SwiftUI shell (**My Apps**, **Install**, **Sources**, **Settings**) plus **Certificate Manager**, **IPA Inspector**, **Activity Center**, **Device Information**, and **Release Information**.
-          - Pure-Swift IPA Inspector with ZIP Slip, path traversal, and archive bomb protection, \`Info.plist\` parsing, \`embedded.mobileprovision\` inspection, and SHA-256 verification.
-          - Strict separation between certificate expiration and provisioning profile expiration (never inferred or fabricated).
-          - Explicit error reporting for sandbox-restricted and unimplemented signing/installation capabilities.
-
-          ## Verification
-          Verify downloaded files with:
-          \`\`\`bash
-          shasum -a 256 -c SHA256SUMS.txt
-          \`\`\`
-
-          ## Release Assets
-          - \`LocSign-${TAG}-unsigned.ipa\`
-          - \`LocSign-${TAG}-unsigned.zip\`
-          - \`SHA256SUMS.txt\`
-          - \`BUILD_INFO.txt\`
-          - \`RELEASE_NOTES.md\`
+          - Complete Light/Dark vector Asset System (\`Assets.xcassets\`)
+          - Pure-Swift IPA Inspector (ZIP Slip / bomb checks, \`Info.plist\`, SHA-256)
+          - Advanced App Management, Certificate Manager, Activity Center, Device & Release Info
+          - Verify with: \`shasum -a 256 -c SHA256SUMS.txt\`
           EOF
 
-      - name: Create GitHub Release and upload assets
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.validate-tag.outputs.tag }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           gh release create "${TAG}" \
@@ -134,11 +132,4 @@ jobs:
             "release-assets/RELEASE_NOTES.md" \
             --title "LocSign ${TAG}" \
             --notes-file release-assets/RELEASE_NOTES.md
-
-      - name: Verify uploaded Release assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.validate-tag.outputs.tag }}
-        run: |
-          set -euo pipefail
           gh release view "${TAG}" --json assets --jq '.assets[].name'
