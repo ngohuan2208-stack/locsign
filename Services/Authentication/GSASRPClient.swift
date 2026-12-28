@@ -553,6 +553,7 @@ public final class GSASRPClient: Sendable {
         let clientTime = ISO8601DateFormatter().string(from: anisette.generatedAt)
         let timeZone = TimeZone.current.abbreviation() ?? "UTC"
         let locale = Locale.current.identifier
+        let clientInfo = anisette.clientInfo ?? clientInfoHeader
         return [
             "bootstrap": true,
             "icscrec": true,
@@ -564,7 +565,7 @@ public final class GSASRPClient: Sendable {
             "X-Apple-I-MD-RINFO": anisette.routingInfo,
             "X-Apple-I-MD-LU": anisette.localUserID,
             "X-Mme-Device-Id": anisette.deviceUniqueIdentifier,
-            "X-MMe-Client-Info": clientInfoHeader,
+            "X-MMe-Client-Info": clientInfo,
             "X-Apple-I-Client-Time": clientTime,
             "X-Apple-I-TimeZone": timeZone,
             "X-Apple-Locale": locale
@@ -576,12 +577,13 @@ public final class GSASRPClient: Sendable {
         let clientTime = ISO8601DateFormatter().string(from: anisette.generatedAt)
         let timeZone = TimeZone.current.abbreviation() ?? "UTC"
         let locale = Locale.current.identifier
+        let clientInfo = anisette.clientInfo ?? clientInfoHeader
         request.setValue(anisette.oneTimePassword, forHTTPHeaderField: "X-Apple-I-MD")
         request.setValue(anisette.machineID, forHTTPHeaderField: "X-Apple-I-MD-M")
         request.setValue(anisette.routingInfo, forHTTPHeaderField: "X-Apple-I-MD-RINFO")
         request.setValue(anisette.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
         request.setValue(anisette.deviceUniqueIdentifier, forHTTPHeaderField: "X-Mme-Device-Id")
-        request.setValue(clientInfoHeader, forHTTPHeaderField: "X-MMe-Client-Info")
+        request.setValue(clientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
         request.setValue(clientTime, forHTTPHeaderField: "X-Apple-I-Client-Time")
         request.setValue(timeZone, forHTTPHeaderField: "X-Apple-I-TimeZone")
         request.setValue(locale, forHTTPHeaderField: "X-Apple-Locale")

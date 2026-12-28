@@ -12,8 +12,9 @@ public struct LoginView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var twoFactorCode = ""
-    @State private var anisetteURL = ""
+    @State private var anisetteURL = AnisetteService.defaultPresets.first?.baseURL.absoluteString ?? "https://ani.sidestore.io"
     @State private var showAnisetteSection = false
+    @State private var autoFallbackEnabled = true
     @State private var anisetteStatus: AnisetteHealthStatus?
     @State private var isTestingAnisette = false
 
@@ -60,6 +61,9 @@ public struct LoginView: View {
                 authState = await environment.accountService.currentAuthenticationState()
                 if let first = await environment.anisetteService.configuredEndpoints().first {
                     anisetteURL = first.baseURL.absoluteString
+                }
+                if let concrete = environment.anisetteService as? AnisetteService {
+                    autoFallbackEnabled = await concrete.isAutoFallbackEnabled()
                 }
             }
         }
@@ -179,17 +183,49 @@ public struct LoginView: View {
         GlassCard {
             DisclosureGroup(isExpanded: $showAnisetteSection) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("No private servers are hardcoded. Enter a trusted HTTPS Anisette endpoint to verify connectivity and save it.")
+                    Text("Pick a preset HTTPS Anisette v3 server below or enter your own trusted endpoint.")
                         .font(.caption2)
                         .foregroundColor(LocSignTheme.textSecondary)
 
-                    TextField("https://anisette.example.com", text: $anisetteURL)
+                    Menu {
+                        ForEach(AnisetteService.defaultPresets) { preset in
+                            Button {
+                                anisetteURL = preset.baseURL.absoluteString
+                            } label: {
+                                Text("\(preset.name) — \(preset.baseURL.host ?? "")")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "list.bullet.rectangle")
+                            Text("Choose Preset Server")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.caption2)
+                        }
+                        .padding(10)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                    }
+
+                    TextField("https://ani.sidestore.io", text: $anisetteURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .padding(10)
                         .background(LocSignTheme.backgroundPrimary.opacity(0.75))
                         .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                    Toggle("Auto-fallback to presets if unreachable", isOn: $autoFallbackEnabled)
+                        .font(.caption2)
+                        .foregroundColor(LocSignTheme.textSecondary)
+                        .tint(LocSignTheme.accentSecondary)
+                        .onChange(of: autoFallbackEnabled) { newValue in
+                            if let concrete = environment.anisetteService as? AnisetteService {
+                                Task { await concrete.setAutoFallbackEnabled(newValue) }
+                            }
+                        }
 
                     Button {
                         Task { await testAndSaveAnisette() }
@@ -222,7 +258,7 @@ public struct LoginView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "network.badge.shield.half.filled")
                         .foregroundColor(LocSignTheme.accentSecondary)
-                    Text("Anisette Server (Optional)")
+                    Text("Anisette Server (Required for Sign In)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(LocSignTheme.textPrimary)
                 }
@@ -264,7 +300,7 @@ public struct LoginView: View {
     }
 
     private var privacyFootnote: some View {
-        Text("LocSign uses a local pure-Swift GSA SRP-6a client with your configured HTTPS Anisette v3 server. Passwords, OTPs, and tokens are never logged or stored in plaintext. Not affiliated with Apple Inc.")
+        Text("LocSign uses a local GSA SRP-6a client with your configured HTTPS Anisette v3 server. Passwords, OTPs, and tokens are never logged or stored in plaintext. Not affiliated with Apple Inc.")
             .font(.caption2)
             .foregroundColor(LocSignTheme.textSecondary.opacity(0.85))
             .multilineTextAlignment(.center)
@@ -322,7 +358,7 @@ public struct LoginView: View {
             }
         } catch {
             authState = .unavailable(reason: error.localizedDescription)
-            errorMessage = "\(error.localizedDescription)\n\nYou can tap \"Continue Without Account\" below to use the IPA Inspector, Sources, and diagnostics right away."
+            errorMessage = "\(error.localizedDescription)\n\nCheck 'Anisette Server' above or tap \"Continue Offline\" to use the IPA Inspector, Sources, and diagnostics right away."
         }
     }
 
@@ -353,17 +389,34 @@ public struct LoginView: View {
         defer { isTestingAnisette = false }
 
         do {
-            let validated = try URLValidator.validateRemoteURL(anisetteURL, allowHTTP: false)
+            let validated = try AnisetteService.normalizeEndpointURL(anisetteURL)
             let hostName = validated.host ?? "Custom Anisette"
             let endpoint = AnisetteEndpoint(name: hostName, baseURL: validated)
             let health = await environment.anisetteService.checkHealth(of: endpoint)
             anisetteStatus = health
             if health.isReachable {
                 try await environment.anisetteService.addEndpoint(endpoint)
-                infoMessage = "Verified & saved Anisette endpoint (\(health.latencyMilliseconds ?? 0) ms)."
-            } else {
-                errorMessage = "Endpoint check failed: \(health.message)"
+                anisetteURL = validated.absoluteString
+                infoMessage = "Verified & saved '\(hostName)' (\(health.latencyMilliseconds ?? 0) ms)."
+                return
             }
+
+            if autoFallbackEnabled, let concrete = environment.anisetteService as? AnisetteService {
+                let resolution = try await concrete.fetchAnisetteDataWithFallback(preferred: endpoint)
+                try await concrete.addEndpoint(resolution.endpoint)
+                anisetteURL = resolution.endpoint.baseURL.absoluteString
+                anisetteStatus = AnisetteHealthStatus(
+                    endpoint: resolution.endpoint,
+                    isReachable: true,
+                    latencyMilliseconds: nil,
+                    checkedAt: Date(),
+                    message: "Using fallback preset '\(resolution.endpoint.name)'"
+                )
+                infoMessage = "'\(hostName)' was unavailable. Verified & saved fallback '\(resolution.endpoint.baseURL.host ?? resolution.endpoint.name)'."
+                return
+            }
+
+            errorMessage = "Endpoint check failed: \(health.message)"
         } catch {
             errorMessage = error.localizedDescription
         }

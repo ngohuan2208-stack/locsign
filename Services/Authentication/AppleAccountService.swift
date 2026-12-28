@@ -63,16 +63,27 @@ public actor AppleAccountService: AppleAccountProvider, TwoFactorAuthenticationP
             )
         }
 
-        let endpoints = await anisetteService.configuredEndpoints().filter(\.isEnabled)
-        guard let endpoint = endpoints.first else {
-            throw LocSignError.anisetteUnavailable(
-                endpoint: "None",
-                reason: "No Anisette v3 HTTPS server is configured. Open 'Anisette Server' below to add one."
+        let anisetteData: AnisetteData
+        if let concreteAnisette = anisetteService as? AnisetteService {
+            let resolution = try await concreteAnisette.fetchAnisetteDataWithFallback()
+            anisetteData = resolution.data
+            let fallbackNote = resolution.usedFallback ? " (via fallback)" : ""
+            await logger.log(
+                level: .info,
+                category: "Auth",
+                message: "Starting GSA SRP-6a authentication via Anisette '\(resolution.endpoint.name)'\(fallbackNote)."
             )
+        } else {
+            let endpoints = await anisetteService.configuredEndpoints().filter(\.isEnabled)
+            guard let endpoint = endpoints.first else {
+                throw LocSignError.anisetteUnavailable(
+                    endpoint: "None",
+                    reason: "No Anisette v3 HTTPS server is configured. Open 'Anisette Server' above to add one."
+                )
+            }
+            await logger.log(level: .info, category: "Auth", message: "Starting GSA SRP-6a authentication via Anisette '\(endpoint.name)'.")
+            anisetteData = try await anisetteService.fetchAnisetteData(from: endpoint)
         }
-
-        await logger.log(level: .info, category: "Auth", message: "Starting GSA SRP-6a authentication via Anisette '\(endpoint.name)'.")
-        let anisetteData = try await anisetteService.fetchAnisetteData(from: endpoint)
 
         let result = try await gsaClient.authenticate(
             appleID: trimmedEmail,

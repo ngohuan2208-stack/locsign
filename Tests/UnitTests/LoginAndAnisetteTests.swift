@@ -49,10 +49,25 @@ final class LoginAndAnisetteTests: XCTestCase {
         XCTAssertFalse(reloaded.isOfflineMode)
     }
 
+    func testDefaultAnisettePresetsAndNormalization() throws {
+        XCTAssertEqual(AnisetteService.defaultPresets.count, 7)
+        XCTAssertEqual(AnisetteService.defaultPresets.first?.baseURL.absoluteString, "https://ani.sidestore.io")
+
+        let normalized = try AnisetteService.normalizeEndpointURL("  https://ani.sidestore.io///  ")
+        XCTAssertEqual(normalized.absoluteString, "https://ani.sidestore.io")
+
+        XCTAssertThrowsError(try AnisetteService.normalizeEndpointURL("http://ani.sidestore.io"))
+    }
+
     func testAnisettePersistenceAndHealthCheck() async throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let storageURL = tempDir.appendingPathComponent("anisette.json")
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let suiteName = "com.wstudio.locsign.tests.anisette.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
@@ -60,24 +75,42 @@ final class LoginAndAnisetteTests: XCTestCase {
         let client = SecureHTTPClient(maxResponseBytes: 1024 * 1024, timeoutInterval: 5, session: session)
         let logger = DiagnosticLogger()
 
-        let service = AnisetteService(logger: logger, httpClient: client, storageURL: storageURL)
+        let service = AnisetteService(logger: logger, httpClient: client, storageURL: storageURL, defaults: defaults)
         let endpoint = AnisetteEndpoint(name: "Test Server", baseURL: URL(string: "https://anisette.example.com")!)
         try await service.addEndpoint(endpoint)
 
         // Verify persistence across new instance
-        let reloaded = AnisetteService(logger: logger, httpClient: client, storageURL: storageURL)
+        let reloaded = AnisetteService(logger: logger, httpClient: client, storageURL: storageURL, defaults: defaults)
         let loadedEndpoints = await reloaded.configuredEndpoints()
         XCTAssertEqual(loadedEndpoints.count, 1)
         XCTAssertEqual(loadedEndpoints.first?.name, "Test Server")
 
-        // Verify healthy 200 response
+        // Verify healthy 200 response with valid Anisette v3 JSON
+        let validJSON = """
+        {
+          "X-Apple-I-MD-M": "mid",
+          "X-Apple-I-MD": "otp",
+          "X-Apple-I-MD-RINFO": "17106176",
+          "X-Mme-Device-Id": "dev-id",
+          "X-Apple-I-MD-LU": "lu-id",
+          "X-MMe-Client-Info": "<CustomClient/1>"
+        }
+        """
         MockURLProtocol.handler = { req in
             let res = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (res, Data("{\"ok\":true}".utf8))
+            return (res, Data(validJSON.utf8))
         }
         let okStatus = await reloaded.checkHealth(of: endpoint)
         XCTAssertTrue(okStatus.isReachable)
         XCTAssertNotNil(okStatus.latencyMilliseconds)
+
+        // Verify HTTP 200 missing required v3 fields is treated as invalid
+        MockURLProtocol.handler = { req in
+            let res = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (res, Data("{\"ok\":true}".utf8))
+        }
+        let missingFieldsStatus = await reloaded.checkHealth(of: endpoint)
+        XCTAssertFalse(missingFieldsStatus.isReachable)
 
         // Verify non-2xx response
         MockURLProtocol.handler = { req in
@@ -88,9 +121,31 @@ final class LoginAndAnisetteTests: XCTestCase {
         XCTAssertFalse(failStatus.isReachable)
         XCTAssertTrue(failStatus.message.contains("503"))
 
+        // Verify auto-fallback succeeds on second server when primary fails
+        MockURLProtocol.handler = { req in
+            if req.url?.host == "anisette.example.com" {
+                let res = HTTPURLResponse(url: req.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!
+                return (res, Data())
+            }
+            let res = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (res, Data(validJSON.utf8))
+        }
+        let resolution = try await reloaded.fetchAnisetteDataWithFallback(preferred: endpoint)
+        XCTAssertTrue(resolution.usedFallback)
+        XCTAssertEqual(resolution.data.clientInfo, "<CustomClient/1>")
+        XCTAssertEqual(resolution.endpoint.baseURL.absoluteString, "https://ani.sidestore.io")
+
+        // Verify opting out of presets throws anisetteUnavailable when none configured
         try await reloaded.removeEndpoint(id: endpoint.id)
-        let afterRemove = await reloaded.configuredEndpoints()
-        XCTAssertTrue(afterRemove.isEmpty)
+        await reloaded.setUsesPresetsWhenUnconfigured(false)
+        do {
+            _ = try await reloaded.fetchAnisetteDataWithFallback()
+            XCTFail("Expected anisetteUnavailable when presets disabled and no endpoint configured")
+        } catch let error as LocSignError {
+            guard case .anisetteUnavailable = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
     }
 
     func testManagedAppRepositoryPersistence() async {

@@ -71,6 +71,7 @@ public struct AnisetteData: Sendable {
     public let routingInfo: String
     public let deviceUniqueIdentifier: String
     public let localUserID: String
+    public let clientInfo: String?
     public let generatedAt: Date
 
     public init(
@@ -79,6 +80,7 @@ public struct AnisetteData: Sendable {
         routingInfo: String,
         deviceUniqueIdentifier: String,
         localUserID: String,
+        clientInfo: String? = nil,
         generatedAt: Date = Date()
     ) {
         self.machineID = machineID
@@ -86,10 +88,11 @@ public struct AnisetteData: Sendable {
         self.routingInfo = routingInfo
         self.deviceUniqueIdentifier = deviceUniqueIdentifier
         self.localUserID = localUserID
+        self.clientInfo = clientInfo
         self.generatedAt = generatedAt
     }
 
     public var redactedSummary: String {
-        "AnisetteData(generatedAt: \(generatedAt), fields: 5 [REDACTED])"
+        "AnisetteData(generatedAt: \(generatedAt), fields: \(clientInfo == nil ? 5 : 6) [REDACTED])"
     }
 }
