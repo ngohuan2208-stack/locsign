@@ -90,7 +90,7 @@ public actor AnisetteService: AnisetteProvider, AnisetteServerProvider {
     public func fetchAnisetteData(from endpoint: AnisetteEndpoint) async throws -> AnisetteData {
         let data = try await httpClient.fetchData(from: endpoint.baseURL)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw LocSignError.invalidMetadata(reason: "Anisette endpoint did not return a JSON object.")
+            throw LocSignError.anisetteUnavailable(endpoint: endpoint.name, reason: "Endpoint did not return a JSON object.")
         }
 
         func stringValue(_ keys: [String]) -> String? {
@@ -109,7 +109,7 @@ public actor AnisetteService: AnisetteProvider, AnisetteServerProvider {
             let deviceID = stringValue(["X-Mme-Device-Id", "deviceUniqueIdentifier", "device_id"]),
             let localUserID = stringValue(["X-Apple-I-MD-LU", "localUserID", "local_user_id"])
         else {
-            throw LocSignError.invalidMetadata(reason: "Anisette response is missing required v3 header fields.")
+            throw LocSignError.anisetteUnavailable(endpoint: endpoint.name, reason: "Response is missing required Anisette v3 header fields.")
         }
 
         await logger.log(

@@ -74,7 +74,7 @@ final class PairingAndAnisetteV3Tests: XCTestCase {
             _ = try await service.importPairingData(incomplete)
             XCTFail("Incomplete pairing plist must be rejected")
         } catch let error as LocSignError {
-            guard case .invalidMetadata = error else {
+            guard case .invalidPairingRecord = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
         }

@@ -103,7 +103,7 @@ public actor PairingService: PairingManaging {
         let now = Date()
         let summary = try Self.parseAndSummarize(data: data, importedAt: now)
         guard summary.isStructurallyValid else {
-            throw LocSignError.invalidMetadata(reason: "Pairing plist is missing HostID, SystemBUID, or required certificates.")
+            throw LocSignError.invalidPairingRecord(reason: "Pairing plist is missing HostID, SystemBUID, or required certificates.")
         }
 
         try keychain.setData(data, forKey: Self.keychainKey)
@@ -143,7 +143,7 @@ public actor PairingService: PairingManaging {
     public static func parseAndSummarize(data: Data, importedAt: Date = Date()) throws -> PairingRecordSummary {
         var format: PropertyListSerialization.PropertyListFormat = .xml
         guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: &format) as? [String: Any] else {
-            throw LocSignError.invalidMetadata(reason: "Pairing file is not a valid property list dictionary.")
+            throw LocSignError.invalidPairingRecord(reason: "Pairing file is not a valid property list dictionary.")
         }
 
         let hostID = plist["HostID"] as? String
