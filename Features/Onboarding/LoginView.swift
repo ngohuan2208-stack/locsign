@@ -236,18 +236,27 @@ public struct LoginView: View {
             Button {
                 coordinator.continueInOfflineMode()
             } label: {
-                HStack {
+                HStack(spacing: 8) {
                     Image(systemName: "folder.badge.gearshape")
-                    Text("Continue Without Account (Offline Mode)")
-                        .fontWeight(.medium)
+                    Text("Continue Offline")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
                 }
+                .foregroundColor(LocSignTheme.accentSecondary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(.vertical, 13)
+                .background(
+                    RoundedRectangle(cornerRadius: LocSignTheme.cornerRadiusMedium, style: .continuous)
+                        .fill(LocSignTheme.backgroundElevated.opacity(0.75))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LocSignTheme.cornerRadiusMedium, style: .continuous)
+                        .stroke(LocSignTheme.accentSecondary.opacity(0.35), lineWidth: 1)
+                )
             }
-            .buttonStyle(.bordered)
-            .tint(LocSignTheme.accentSecondary)
+            .buttonStyle(.plain)
 
-            Text("Inspect IPAs, browse Sources, check Device Info, and manage local files without signing in.")
+            Text("Inspect IPAs, browse Sources, import Pairing Files & check LocalVPN status without signing in.")
                 .font(.caption2)
                 .foregroundColor(LocSignTheme.textSecondary)
                 .multilineTextAlignment(.center)

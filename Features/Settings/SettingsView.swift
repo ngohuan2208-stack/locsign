@@ -35,6 +35,11 @@ public struct SettingsView: View {
                         } label: {
                             Label("Certificates & Profiles", systemImage: "checkmark.seal")
                         }
+                        NavigationLink {
+                            PairingCenterView()
+                        } label: {
+                            Label("Pairing Center", systemImage: "link.badge.plus")
+                        }
                         Button(role: .destructive) {
                             Task {
                                 try? await environment.accountService.signOut()

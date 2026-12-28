@@ -154,9 +154,9 @@ public struct MyAppsView: View {
     private var quickActionsRow: some View {
         HStack(spacing: 10) {
             NavigationLink {
-                CertificateManagerView()
+                PairingCenterView()
             } label: {
-                quickTile(icon: "checkmark.seal", title: "Certificates")
+                quickTile(icon: "link.badge.plus", title: "Pairing")
             }
             .buttonStyle(.plain)
 
@@ -168,9 +168,9 @@ public struct MyAppsView: View {
             .buttonStyle(.plain)
 
             NavigationLink {
-                SigningDiagnosticsView()
+                CertificateManagerView()
             } label: {
-                quickTile(icon: "stethoscope", title: "Diagnostics")
+                quickTile(icon: "checkmark.seal", title: "Certs")
             }
             .buttonStyle(.plain)
         }

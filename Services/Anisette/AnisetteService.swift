@@ -88,9 +88,43 @@ public actor AnisetteService: AnisetteProvider, AnisetteServerProvider {
     }
 
     public func fetchAnisetteData(from endpoint: AnisetteEndpoint) async throws -> AnisetteData {
-        throw LocSignError.notImplemented(
-            feature: "Anisette v3 protocol payload parsing",
-            plannedPhase: "Phase 5 (requires verified anisette-v3 / SideStore protocol client)"
+        let data = try await httpClient.fetchData(from: endpoint.baseURL)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LocSignError.invalidMetadata(reason: "Anisette endpoint did not return a JSON object.")
+        }
+
+        func stringValue(_ keys: [String]) -> String? {
+            for key in keys {
+                if let val = json[key] as? String, !val.isEmpty {
+                    return val
+                }
+            }
+            return nil
+        }
+
+        guard
+            let machineID = stringValue(["X-Apple-I-MD-M", "machineID", "machine_id"]),
+            let otp = stringValue(["X-Apple-I-MD", "oneTimePassword", "otp"]),
+            let routingInfo = stringValue(["X-Apple-I-MD-RINFO", "routingInfo", "routing_info"]),
+            let deviceID = stringValue(["X-Mme-Device-Id", "deviceUniqueIdentifier", "device_id"]),
+            let localUserID = stringValue(["X-Apple-I-MD-LU", "localUserID", "local_user_id"])
+        else {
+            throw LocSignError.invalidMetadata(reason: "Anisette response is missing required v3 header fields.")
+        }
+
+        await logger.log(
+            level: .info,
+            category: "Anisette",
+            message: "Fetched Anisette v3 payload from '\(endpoint.name)' [values redacted]."
+        )
+
+        return AnisetteData(
+            machineID: machineID,
+            oneTimePassword: otp,
+            routingInfo: routingInfo,
+            deviceUniqueIdentifier: deviceID,
+            localUserID: localUserID,
+            generatedAt: Date()
         )
     }
 

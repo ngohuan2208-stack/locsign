@@ -185,6 +185,10 @@ jobs:
 
           APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
           APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
+          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "${PLIST_TMP}" >/dev/null
+          EXPECTED_VER=$(python3 -c "import re; print(re.search(r'MARKETING_VERSION:\s*\"([^\"]+)\"', open('project.yml').read()).group(1))")
+          test "${APP_VER}" = "${EXPECTED_VER}"
+          echo "Verified IPA Info.plist: version=${APP_VER} (${APP_BUILD}), UILaunchScreen present."
           (cd build/out && shasum -a 256 "${IPA_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
           cat > build/out/BUILD_INFO.txt <<EOF
           Project: LocSign

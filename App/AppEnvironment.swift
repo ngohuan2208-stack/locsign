@@ -70,7 +70,7 @@ public final class AppEnvironment: ObservableObject {
         let anisetteService = AnisetteService(logger: logger)
         let signingService = SigningService()
         let provisioningService = ProvisioningService()
-        let pairingService = PairingService()
+        let pairingService = PairingService(keychain: keychain, logger: logger)
         let installerService = DeviceInstallerService()
         let sourceRepository = SourceRepositoryService(logger: logger)
         let appRepository = ManagedAppRepository()
