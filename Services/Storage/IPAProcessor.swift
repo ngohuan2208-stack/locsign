@@ -217,7 +217,7 @@ public final class IPAProcessor: IPAProcessing, Sendable {
         let startMarker = Data("<?xml".utf8)
         let endMarker = Data("</plist>".utf8)
         guard let start = data.range(of: startMarker)?.lowerBound,
-              let end = data.range(of: endMarker, range: start..<data.endIndex)?.upperBound else {
+              let end = data.range(of: endMarker, in: start..<data.endIndex)?.upperBound else {
             return nil
         }
         return start..<end
