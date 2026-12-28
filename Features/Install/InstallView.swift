@@ -154,16 +154,30 @@ public struct InstallView: View {
                 reviewRow("Entitlements Found", "\(report.metadata?.entitlements.count ?? 0)")
                 reviewRow("Account", "Not Signed In")
                 reviewRow("Tracked App Slots", slots.availableAppSlots.map { "\($0) available (local)" } ?? "Unlimited")
-                NavigationLink {
-                    AppleAccountCenterView()
-                } label: {
-                    Text("Configure Account & Anisette")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await saveToLibrary(report) }
+                    } label: {
+                        Text("Save to My Apps")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(LocSignTheme.accent)
+                    .disabled(report.metadata == nil)
+
+                    NavigationLink {
+                        AppleAccountCenterView()
+                    } label: {
+                        Text("Account & Anisette")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(LocSignTheme.accentSecondary)
                 }
-                .buttonStyle(.bordered)
-                .tint(LocSignTheme.accentSecondary)
             }
         }
     }
@@ -287,5 +301,29 @@ public struct InstallView: View {
         } catch {
             lastErrorMessage = error.localizedDescription
         }
+    }
+
+    private func saveToLibrary(_ report: IPAInspectionReport) async {
+        guard let meta = report.metadata else { return }
+        let app = ManagedApp(
+            id: meta.bundleIdentifier,
+            name: meta.appName,
+            bundleIdentifier: meta.bundleIdentifier,
+            version: meta.version,
+            buildNumber: meta.buildNumber,
+            signingStatus: .notInstalled,
+            installationStatus: .notInstalled,
+            certificateName: nil,
+            teamIdentifier: nil,
+            signedDate: nil,
+            certificateExpirationDate: nil,
+            provisioningExpirationDate: meta.provisioningExpirationDate,
+            lastRefreshedDate: nil,
+            fileSizeBytes: meta.fileSizeBytes,
+            isSelfApp: meta.bundleIdentifier == AppSlotCalculator.locSignBundleID,
+            diagnosticsNote: "Imported from '\(report.fileName)' via IPA Inspector. Not yet signed or verified on-device."
+        )
+        await environment.appRepository.saveApp(app)
+        statusMessage = "Saved '\(app.name)' to My Apps (not signed/installed)."
     }
 }

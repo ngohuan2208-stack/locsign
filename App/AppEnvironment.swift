@@ -17,6 +17,7 @@ public final class AppEnvironment: ObservableObject {
     public let pairingService: PairingManaging
     public let deviceInstaller: DeviceInstalling
     public let sourceRepository: SourceRepositoryManaging
+    public let appRepository: ManagedAppRepositoryManaging
 
     public init(
         logger: DiagnosticLogging,
@@ -32,7 +33,8 @@ public final class AppEnvironment: ObservableObject {
         provisioningService: CertificateManaging & ProvisioningManaging,
         pairingService: PairingManaging,
         deviceInstaller: DeviceInstalling,
-        sourceRepository: SourceRepositoryManaging
+        sourceRepository: SourceRepositoryManaging,
+        appRepository: ManagedAppRepositoryManaging
     ) {
         self.logger = logger
         self.activityCenter = activityCenter
@@ -48,6 +50,7 @@ public final class AppEnvironment: ObservableObject {
         self.pairingService = pairingService
         self.deviceInstaller = deviceInstaller
         self.sourceRepository = sourceRepository
+        self.appRepository = appRepository
     }
 
     public static func live() -> AppEnvironment {
@@ -64,6 +67,7 @@ public final class AppEnvironment: ObservableObject {
         let pairingService = PairingService()
         let installerService = DeviceInstallerService()
         let sourceRepository = SourceRepositoryService(logger: logger)
+        let appRepository = ManagedAppRepository()
 
         return AppEnvironment(
             logger: logger,
@@ -79,7 +83,8 @@ public final class AppEnvironment: ObservableObject {
             provisioningService: provisioningService,
             pairingService: pairingService,
             deviceInstaller: installerService,
-            sourceRepository: sourceRepository
+            sourceRepository: sourceRepository,
+            appRepository: appRepository
         )
     }
 }

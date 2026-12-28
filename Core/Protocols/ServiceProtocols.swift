@@ -87,6 +87,12 @@ public protocol SourceRepositoryManaging: Sendable {
     func removeSource(id: String) async throws
 }
 
+public protocol ManagedAppRepositoryManaging: Sendable {
+    func loadApps() async -> [ManagedApp]
+    func saveApp(_ app: ManagedApp) async
+    func removeApp(id: String) async
+}
+
 // MARK: - Storage & Diagnostics
 
 public protocol KeychainStoring: Sendable {

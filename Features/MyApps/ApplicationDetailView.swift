@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Application Detail screen with 4 structured tabs: Overview, Signing, Installation, History.
 public struct ApplicationDetailView: View {
+    @EnvironmentObject private var environment: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
     public let app: ManagedApp
     @State private var selectedSection: DetailSection = .overview
     @State private var showRemoveConfirm = false
@@ -109,7 +111,17 @@ public struct ApplicationDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove from Library?", isPresented: $showRemoveConfirm) {
             Button("Remove Record", role: .destructive) {
-                actionNotice = "Library removal requires persisted app repository integration."
+                Task {
+                    await environment.appRepository.removeApp(id: app.id)
+                    await environment.activityCenter.record(
+                        ActivityRecord(
+                            taskType: .ipaAnalyzed,
+                            status: .info,
+                            summary: "Removed '\(app.name)' from local library"
+                        )
+                    )
+                    dismiss()
+                }
             }
         }
         .alert("Status", isPresented: Binding(get: { actionNotice != nil }, set: { if !$0 { actionNotice = nil } })) {

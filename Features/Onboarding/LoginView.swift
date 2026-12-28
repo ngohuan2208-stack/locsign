@@ -1,0 +1,366 @@
+import SwiftUI
+
+/// First-launch Welcome & Sign-In flow shown before the 4-tab shell.
+/// Uses real services only:
+/// - Anisette endpoint health check performs a real HTTPS GET and persists verified endpoints.
+/// - Apple ID sign-in and 2FA call `accountService` / `twoFactorService` directly and NEVER fake success.
+/// - Users can continue in Offline Mode to use the IPA Inspector, Sources, and diagnostics immediately.
+public struct LoginView: View {
+    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var coordinator: AppCoordinator
+
+    @State private var email = ""
+    @State private var password = ""
+    @State private var twoFactorCode = ""
+    @State private var anisetteURL = ""
+    @State private var showAnisetteSection = false
+    @State private var anisetteStatus: AnisetteHealthStatus?
+    @State private var isTestingAnisette = false
+
+    @State private var authState: AuthenticationState = .signedOut
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var infoMessage: String?
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            ZStack {
+                LocSignBackdrop()
+
+                ScrollView {
+                    VStack(spacing: 18) {
+                        brandingHeader
+
+                        if authState == .awaitingTwoFactor {
+                            twoFactorCard
+                        } else {
+                            signInCard
+                        }
+
+                        anisetteConfigurationCard
+
+                        if let infoMessage {
+                            feedbackCard(icon: "checkmark.circle.fill", color: LocSignTheme.statusSuccess, text: infoMessage)
+                        }
+                        if let errorMessage {
+                            feedbackCard(icon: "exclamationmark.triangle.fill", color: LocSignTheme.statusWarning, text: errorMessage)
+                        }
+
+                        offlineModeSection
+                        privacyFootnote
+                    }
+                    .padding(LocSignTheme.standardSpacing)
+                    .padding(.vertical, 10)
+                }
+            }
+            .navigationBarHidden(true)
+            .task {
+                authState = await environment.accountService.currentAuthenticationState()
+                if let first = await environment.anisetteService.configuredEndpoints().first {
+                    anisetteURL = first.baseURL.absoluteString
+                }
+            }
+        }
+    }
+
+    private var brandingHeader: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(LocSignTheme.accent.opacity(0.18))
+                    .frame(width: 108, height: 108)
+                LocSignAssets.Heroes.accountAuth
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+
+            VStack(spacing: 4) {
+                Text("LocSign")
+                    .font(LocSignTypography.largeTitle)
+                    .foregroundColor(LocSignTheme.textPrimary)
+                Text("Sign locally. Install freely.")
+                    .font(.subheadline)
+                    .foregroundColor(LocSignTheme.accentSecondary)
+            }
+
+            StatusBadge(
+                title: authState.displayTitle,
+                color: statusColor
+            )
+        }
+        .padding(.top, 8)
+    }
+
+    private var signInCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Sign In with Apple Account")
+                    .font(LocSignTypography.sectionHeader)
+                    .foregroundColor(LocSignTheme.textPrimary)
+
+                Text("Credentials are sent directly via the configured authentication provider and are never logged or stored in plaintext.")
+                    .font(.caption)
+                    .foregroundColor(LocSignTheme.textSecondary)
+
+                TextField("Apple ID / Email", text: $email)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+                    .padding(12)
+                    .background(LocSignTheme.backgroundPrimary.opacity(0.75))
+                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                SecureField("Password", text: $password)
+                    .textContentType(.password)
+                    .padding(12)
+                    .background(LocSignTheme.backgroundPrimary.opacity(0.75))
+                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                Button {
+                    Task { await attemptSignIn() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "arrow.right.circle.fill")
+                        }
+                        Text(isSubmitting ? "Authenticating..." : "Sign In")
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(LocSignTheme.accent)
+                .disabled(isSubmitting || !canSubmitCredentials)
+            }
+        }
+    }
+
+    private var twoFactorCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Two-Factor Verification")
+                    .font(LocSignTypography.sectionHeader)
+                    .foregroundColor(LocSignTheme.textPrimary)
+                Text("Enter the 6-digit verification code sent to your trusted device.")
+                    .font(.caption)
+                    .foregroundColor(LocSignTheme.textSecondary)
+
+                TextField("6-digit code", text: $twoFactorCode)
+                    .textContentType(.oneTimeCode)
+                    .keyboardType(.numberPad)
+                    .padding(12)
+                    .background(LocSignTheme.backgroundPrimary.opacity(0.75))
+                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                HStack(spacing: 10) {
+                    Button("Verify Code") {
+                        Task { await attemptTwoFactor() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(LocSignTheme.accent)
+                    .disabled(isSubmitting || twoFactorCode.trimmingCharacters(in: .whitespaces).count < 6)
+
+                    Button("Cancel", role: .cancel) {
+                        authState = .signedOut
+                        twoFactorCode = ""
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    private var anisetteConfigurationCard: some View {
+        GlassCard {
+            DisclosureGroup(isExpanded: $showAnisetteSection) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("No private servers are hardcoded. Enter a trusted HTTPS Anisette endpoint to verify connectivity and save it.")
+                        .font(.caption2)
+                        .foregroundColor(LocSignTheme.textSecondary)
+
+                    TextField("https://anisette.example.com", text: $anisetteURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .padding(10)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.75))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                    Button {
+                        Task { await testAndSaveAnisette() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isTestingAnisette { ProgressView() }
+                            else { Image(systemName: "waveform.path.ecg") }
+                            Text(isTestingAnisette ? "Testing HTTPS Endpoint..." : "Test & Save Endpoint")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(LocSignTheme.accentSecondary)
+                    .disabled(isTestingAnisette || anisetteURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let status = anisetteStatus {
+                        HStack(spacing: 6) {
+                            Image(systemName: status.isReachable ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                                .foregroundColor(status.isReachable ? LocSignTheme.statusSuccess : LocSignTheme.statusError)
+                            Text(status.message)
+                                .font(.caption2)
+                                .foregroundColor(LocSignTheme.textSecondary)
+                        }
+                    }
+                }
+                .padding(.top, 8)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "network.badge.shield.half.filled")
+                        .foregroundColor(LocSignTheme.accentSecondary)
+                    Text("Anisette Server (Optional)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(LocSignTheme.textPrimary)
+                }
+            }
+            .tint(LocSignTheme.accentSecondary)
+        }
+    }
+
+    private var offlineModeSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                coordinator.continueInOfflineMode()
+            } label: {
+                HStack {
+                    Image(systemName: "folder.badge.gearshape")
+                    Text("Continue Without Account (Offline Mode)")
+                        .fontWeight(.medium)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(.bordered)
+            .tint(LocSignTheme.accentSecondary)
+
+            Text("Inspect IPAs, browse Sources, check Device Info, and manage local files without signing in.")
+                .font(.caption2)
+                .foregroundColor(LocSignTheme.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var privacyFootnote: some View {
+        Text("LocSign is an independent tool by WStudio and is not affiliated with Apple Inc. GSA/SRP authentication requires an integrated protocol client; LocSign never fakes login success.")
+            .font(.caption2)
+            .foregroundColor(LocSignTheme.textSecondary.opacity(0.85))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+    }
+
+    private func feedbackCard(icon: String, color: Color, text: String) -> some View {
+        GlassCard(padding: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundColor(color)
+                Text(text)
+                    .font(.caption)
+                    .foregroundColor(LocSignTheme.textPrimary)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var canSubmitCredentials: Bool {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedEmail.contains("@") && !password.isEmpty
+    }
+
+    private var statusColor: Color {
+        switch authState {
+        case .signedIn: return LocSignTheme.statusSuccess
+        case .awaitingTwoFactor, .authenticating: return LocSignTheme.statusWarning
+        case .expired, .unavailable: return LocSignTheme.statusError
+        case .signedOut: return LocSignTheme.statusNeutral
+        }
+    }
+
+    private func attemptSignIn() async {
+        errorMessage = nil
+        infoMessage = nil
+        isSubmitting = true
+        let submittedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submittedPassword = password
+        password = "" // Clear from view state immediately
+
+        defer { isSubmitting = false }
+
+        do {
+            let newState = try await environment.accountService.signIn(
+                appleID: submittedEmail,
+                password: submittedPassword
+            )
+            authState = newState
+            if case .signedIn = newState {
+                infoMessage = "Signed in successfully."
+                coordinator.completeAuthenticatedOnboarding()
+            } else if case .awaitingTwoFactor = newState {
+                infoMessage = "Two-factor verification required."
+            }
+        } catch {
+            authState = .unavailable(reason: error.localizedDescription)
+            errorMessage = "\(error.localizedDescription)\n\nYou can tap \"Continue Without Account\" below to use the IPA Inspector, Sources, and diagnostics right away."
+        }
+    }
+
+    private func attemptTwoFactor() async {
+        errorMessage = nil
+        infoMessage = nil
+        isSubmitting = true
+        let code = twoFactorCode.trimmingCharacters(in: .whitespaces)
+        twoFactorCode = ""
+
+        defer { isSubmitting = false }
+
+        do {
+            let newState = try await environment.twoFactorService.submitVerificationCode(code)
+            authState = newState
+            if case .signedIn = newState {
+                coordinator.completeAuthenticatedOnboarding()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func testAndSaveAnisette() async {
+        errorMessage = nil
+        infoMessage = nil
+        isTestingAnisette = true
+        defer { isTestingAnisette = false }
+
+        do {
+            let validated = try URLValidator.validateRemoteURL(anisetteURL, allowHTTP: false)
+            let hostName = validated.host ?? "Custom Anisette"
+            let endpoint = AnisetteEndpoint(name: hostName, baseURL: validated)
+            let health = await environment.anisetteService.checkHealth(of: endpoint)
+            anisetteStatus = health
+            if health.isReachable {
+                try await environment.anisetteService.addEndpoint(endpoint)
+                infoMessage = "Verified & saved Anisette endpoint (\(health.latencyMilliseconds ?? 0) ms)."
+            } else {
+                errorMessage = "Endpoint check failed: \(health.message)"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

@@ -5,6 +5,7 @@ import SwiftUI
 /// Task Manager, Storage Manager, Activity Center, Device Info, and Release Info.
 public struct SettingsView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var coordinator: AppCoordinator
     @State private var deviceInfo = DeviceInfoProvider.current()
     @State private var authState: AuthenticationState = .signedOut
     @State private var pairingStatus: PairingStatus = .unconfigured
@@ -33,6 +34,14 @@ public struct SettingsView: View {
                             CertificateManagerView()
                         } label: {
                             Label("Certificates & Profiles", systemImage: "checkmark.seal")
+                        }
+                        Button(role: .destructive) {
+                            Task {
+                                try? await environment.accountService.signOut()
+                                coordinator.returnToLogin()
+                            }
+                        } label: {
+                            Label(coordinator.isOfflineMode ? "Return to Sign In Screen" : "Sign Out & Return to Login", systemImage: "rectangle.portrait.and.arrow.right")
                         }
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
@@ -83,7 +92,7 @@ public struct SettingsView: View {
                             Label("Release Information", systemImage: "shippingbox")
                         }
                         LabeledContent("Version", value: "\(deviceInfo.appVersion) (\(deviceInfo.appBuild))")
-                        LabeledContent("Auth State", value: authState.displayTitle)
+                        LabeledContent("Mode", value: coordinator.isOfflineMode ? "Offline" : authState.displayTitle)
                         LabeledContent("Author", value: "Huân Ngô (wioos28)")
                         LabeledContent("Studio", value: "WStudio")
                     }

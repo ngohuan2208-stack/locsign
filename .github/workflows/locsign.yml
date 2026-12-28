@@ -183,9 +183,12 @@ jobs:
           test "${BUNDLE_ID}" = "com.wstudio.locsign"
           test "${MIN_OS}" = "16.0"
 
+          APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
+          APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
           (cd build/out && shasum -a 256 "${IPA_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
           cat > build/out/BUILD_INFO.txt <<EOF
           Project: LocSign
+          Version: ${APP_VER} (${APP_BUILD})
           Bundle ID: ${BUNDLE_ID}
           Minimum iOS: ${MIN_OS}
           Configuration: Unsigned (sign with SideStore/Xcode before installing)
@@ -195,15 +198,21 @@ jobs:
           EOF
 
           if [ "${IS_RELEASE}" = "true" ]; then
+            RECENT_COMMITS=$(git log -n 10 --pretty=format:"- %s (%h)" || echo "- See commit history")
             cat > build/out/RELEASE_NOTES.md <<EOF
           # LocSign ${TAG}
 
           > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
 
-          - Complete Light/Dark vector Asset System (\`Assets.xcassets\`)
-          - Pure-Swift IPA Inspector (ZIP Slip / bomb checks, \`Info.plist\`, SHA-256)
-          - Advanced App Management, Certificate Manager, Activity Center, Device & Release Info
-          - Verify with: \`shasum -a 256 -c SHA256SUMS.txt\`
+          ## Highlights
+          - Version \`${APP_VER} (${APP_BUILD})\`
+          - Built on \`macos-26-intel\` from commit \`${GITHUB_SHA}\`
+
+          ## Recent Changes
+          ${RECENT_COMMITS}
+
+          ## Verification
+          Verify checksums with: \`shasum -a 256 -c SHA256SUMS.txt\`
           EOF
           fi
 

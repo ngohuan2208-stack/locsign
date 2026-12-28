@@ -10,16 +10,24 @@ struct LocSignApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootTabView()
-                .environmentObject(environment)
-                .environmentObject(coordinator)
-                .task {
-                    await environment.logger.log(
-                        level: .info,
-                        category: "App",
-                        message: "LocSign v0.1.0 launched (Phase 1 foundation)."
-                    )
+            Group {
+                if coordinator.hasCompletedOnboarding {
+                    RootTabView()
+                } else {
+                    LoginView()
                 }
+            }
+            .environmentObject(environment)
+            .environmentObject(coordinator)
+            .preferredColorScheme(.dark)
+            .task {
+                let info = DeviceInfoProvider.current()
+                await environment.logger.log(
+                    level: .info,
+                    category: "App",
+                    message: "LocSign v\(info.appVersion) (\(info.appBuild)) launched."
+                )
+            }
         }
     }
 }

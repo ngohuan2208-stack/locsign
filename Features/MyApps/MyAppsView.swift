@@ -94,6 +94,14 @@ public struct MyAppsView: View {
             } message: {
                 Text(alertMessage ?? "")
             }
+            .task {
+                managedApps = await environment.appRepository.loadApps()
+            }
+            .onAppear {
+                Task {
+                    managedApps = await environment.appRepository.loadApps()
+                }
+            }
         }
     }
 
