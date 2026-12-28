@@ -94,6 +94,7 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
 
     private let authChecker = LocalNetworkAuthorization()
     private let bridge = IDevicePairingHostBridge()
+    private let keepAlive = PairingKeepAlive()
     private let keychain: KeychainStoring
     private var pairingTask: Task<Void, Never>?
 
@@ -112,13 +113,14 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
         try? keychain.deleteValue(forKey: Self.hostAltIRKKeychainKey)
     }
 
-    public func startAdvertising(serviceName: String = "LocSign") {
+    public func startAdvertising(serviceName: String = "LocSign", language: AppLanguage = .vietnamese) {
         stopAdvertising()
         let sanitized = String(serviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
         let finalName = sanitized.isEmpty ? "LocSign" : sanitized
 
         pairingTask = Task {
             state = .requestingPermission
+            await keepAlive.requestNotificationPermission()
             let granted = await authChecker.requestAuthorization(timeoutSeconds: 2.5)
             guard !Task.isCancelled else { return }
             guard granted else {
@@ -131,7 +133,9 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
                 return
             }
 
-            state = .waitingForDevice(engine: "idevice v0.1.68 (mDNS + SRP)")
+            // Keep LocSign alive while user switches to Settings → Developer Mode
+            keepAlive.start()
+            state = .waitingForDevice(engine: "idevice v0.1.68 (background active)")
             do {
                 let result = try await bridge.acceptPairing(
                     hostName: finalName,
@@ -140,9 +144,11 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
                         Task { @MainActor in
                             self?.incomingConnectionCount += 1
                             self?.state = .awaitingPIN(pin: pin)
+                            self?.keepAlive.postPINNotification(pin: pin, language: language)
                         }
                     }
                 )
+                keepAlive.stop()
                 guard !Task.isCancelled else { return }
 
                 // Store real RpPairingFile + altIRK strictly in Keychain
@@ -153,12 +159,15 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
                     guard id.count > 8 else { return id }
                     return "\(id.prefix(4))…\(id.suffix(4))"
                 }
+                let peerName = result.peerName ?? "iPhone"
                 state = .paired(
-                    peerName: result.peerName ?? "iPhone",
+                    peerName: peerName,
                     peerModel: result.peerModel,
                     maskedUDID: maskedUDID
                 )
+                keepAlive.postPairedNotification(deviceName: peerName, language: language)
             } catch {
+                keepAlive.stop()
                 guard !Task.isCancelled else { return }
                 let msg = error.localizedDescription
                 if msg.lowercased().contains("cancel") {
@@ -171,6 +180,7 @@ public final class RemotePairingHostService: NSObject, ObservableObject {
     }
 
     public func stopAdvertising() {
+        keepAlive.stop()
         bridge.cancel()
         pairingTask?.cancel()
         pairingTask = nil

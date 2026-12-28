@@ -7,10 +7,20 @@ public final class DeviceInstallerService: DeviceInstalling, Sendable {
     public init() {}
 
     public func checkServiceAvailability() async -> Result<Void, LocSignError> {
-        .failure(
-            .sandboxRestricted(
-                capability: "installation_proxy / lockdownd",
-                detail: "Standard sandboxed iOS apps cannot directly access device installation daemons. Transport evaluation is planned for Phase 5."
+        guard IDevicePairingHostBridge.isLinked else {
+            return .failure(
+                .installationServiceUnavailable(
+                    reason: "IDevice.xcframework is not linked in this build."
+                )
+            )
+        }
+        let keychain = KeychainStore()
+        if let rp = try? keychain.data(forKey: RemotePairingHostService.rpPairingKeychainKey), !rp.isEmpty {
+            return .success(())
+        }
+        return .failure(
+            .installationServiceUnavailable(
+                reason: "Pair this device first in Pairing Center so LocSign can open the RemotePairing tunnel (idevice v0.1.68)."
             )
         )
     }

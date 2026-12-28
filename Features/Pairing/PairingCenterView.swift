@@ -90,7 +90,7 @@ public struct PairingCenterView: View {
                                     pairingHost.stopAdvertising()
                                 } else {
                                     showStartPairingGuide = true
-                                    pairingHost.startAdvertising(serviceName: "LocSign Host")
+                                    pairingHost.startAdvertising(serviceName: "LocSign Host", language: l10n.language)
                                 }
                             }
                         } label: {
