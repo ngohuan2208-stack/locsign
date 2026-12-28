@@ -42,8 +42,6 @@ targets:
     dependencies:
       - framework: Vendor/IDevice/IDevice.xcframework
         embed: false
-      - framework: Vendor/IDevice/plist.xcframework
-        embed: false
     settings:
       base:
         PRODUCT_NAME: LocSign
