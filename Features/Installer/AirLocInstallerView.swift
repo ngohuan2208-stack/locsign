@@ -8,6 +8,7 @@ import UIKit
 /// 4. Start Install pipeline running real service checks step-by-step (never fakes installation success).
 public struct AirLocInstallerView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var l10n: LocalizationManager
 
     @StateObject private var pairingHost = RemotePairingHostService()
     @State private var authState: AuthenticationState = .signedOut
@@ -40,8 +41,8 @@ public struct AirLocInstallerView: View {
             .init(id: 2, title: "Verify LocalVPN Loopback", status: .pending),
             .init(id: 3, title: "Verify Device Pairing", status: .pending),
             .init(id: 4, title: "Check Available App Slots", status: .pending),
-            .init(id: 5, title: "Sign LocSign with Apple ID Cert", status: .pending),
-            .init(id: 6, title: "Install LocSign to Device", status: .pending)
+            .init(id: 5, title: "Sign App with Certificate", status: .pending),
+            .init(id: 6, title: "Install to Device", status: .pending)
         ]
     }
 
@@ -61,10 +62,10 @@ public struct AirLocInstallerView: View {
                     )
 
                     VStack(spacing: 4) {
-                        Text("AirLoc Installer")
+                        Text(l10n.t("airloc.title"))
                             .font(LocSignTypography.title)
                             .foregroundColor(LocSignTheme.textPrimary)
-                        Text("Step-by-step setup to pair, check slots & install LocSign.")
+                        Text(l10n.t("airloc.subtitle"))
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -78,7 +79,7 @@ public struct AirLocInstallerView: View {
                 .padding(LocSignTheme.standardSpacing)
             }
         }
-        .navigationTitle("AirLoc Installer")
+        .navigationTitle(l10n.t("airloc.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await reloadStatus()
@@ -95,7 +96,7 @@ public struct AirLocInstallerView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     LocSignPulseDot(isActive: isSignedIn, size: 8)
-                    Text("1. Apple ID Account")
+                    Text(l10n.t("airloc.step1"))
                         .font(LocSignTypography.sectionHeader)
                         .foregroundColor(LocSignTheme.textPrimary)
                     Spacer()
@@ -109,13 +110,15 @@ public struct AirLocInstallerView: View {
                         .font(.caption)
                         .foregroundColor(LocSignTheme.accentSecondary)
                 } else {
-                    Text("Sign in with your Apple ID first so AirLoc can check certificates and slots.")
+                    Text(l10n.language == .vietnamese
+                        ? "Đăng nhập Apple ID để kiểm tra chứng chỉ và slot ứng dụng."
+                        : "Sign in with your Apple ID first so LocSign can check certificates and slots.")
                         .font(.caption2)
                         .foregroundColor(LocSignTheme.textSecondary)
                     NavigationLink {
                         AppleAccountCenterView()
                     } label: {
-                        Text("Open Apple Account Center")
+                        Text(l10n.t("settings.account_center"))
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
@@ -133,7 +136,7 @@ public struct AirLocInstallerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     LocSignPulseDot(isActive: pairingStatus.isValid, size: 8)
-                    Text("2. Device Pairing")
+                    Text(l10n.t("airloc.step2"))
                         .font(LocSignTypography.sectionHeader)
                         .foregroundColor(LocSignTheme.textPrimary)
                     Spacer()
@@ -149,13 +152,15 @@ public struct AirLocInstallerView: View {
 
                 if osMode.isAutoPairingEligible {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Settings → Privacy & Security → Developer Mode → select the AirLoc host. Note: full TLV8/SRP pairing reply requires a RemotePairing responder library.")
+                        Text(l10n.language == .vietnamese
+                            ? "Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển → chọn LocSign Host."
+                            : "Settings → Privacy & Security → Developer Mode → select LocSign Host.")
                             .font(.caption2)
                             .foregroundColor(LocSignTheme.textPrimary)
 
                         HStack(alignment: .top, spacing: 8) {
                             LocSignPulseDot(isActive: pairingHost.state.isAdvertising, size: 7)
-                            Text(pairingHost.state.detailText)
+                            Text(pairingHost.state.localizedDetail(language: l10n.language))
                                 .font(.caption2)
                                 .foregroundColor(pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning)
                         }
@@ -169,7 +174,7 @@ public struct AirLocInstallerView: View {
                                 if pairingHost.state.isAdvertising {
                                     pairingHost.stopAdvertising()
                                 } else {
-                                    pairingHost.startAdvertising(serviceName: "AirLoc Host")
+                                    pairingHost.startAdvertising(serviceName: "LocSign Host")
                                 }
                             } label: {
                                 Label(pairingHost.state.isAdvertising ? "Stop Host" : "Start Host", systemImage: pairingHost.state.isAdvertising ? "stop.circle.fill" : "antenna.radiowaves.left.and.right")

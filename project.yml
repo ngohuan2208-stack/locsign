@@ -11,8 +11,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "14"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     TARGETED_DEVICE_FAMILY: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
@@ -74,59 +74,6 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: ""
           DEVELOPMENT_TEAM: ""
 
-  AirLoc:
-    type: application
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - path: AirLocApp
-        excludes:
-          - Info.plist
-      - path: App
-        excludes:
-          - LocSignApp.swift
-      - path: Core
-      - path: Services
-      - path: Features
-      - path: UI
-      - path: Resources
-        excludes:
-          - Info.plist
-    settings:
-      base:
-        PRODUCT_NAME: AirLoc
-        PRODUCT_BUNDLE_IDENTIFIER: com.wstudio.airloc
-        GENERATE_INFOPLIST_FILE: "NO"
-        INFOPLIST_FILE: AirLocApp/Info.plist
-        SWIFT_OBJC_BRIDGING_HEADER: App/LocSign-Bridging-Header.h
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
-        SUPPORTS_MACCATALYST: "NO"
-        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
-        LD_RUNPATH_SEARCH_PATHS:
-          - "$(inherited)"
-          - "@executable_path/Frameworks"
-      configs:
-        Debug:
-          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-          DEBUG_INFORMATION_FORMAT: dwarf
-          CODE_SIGN_IDENTITY: ""
-          CODE_SIGNING_REQUIRED: "NO"
-          CODE_SIGNING_ALLOWED: "NO"
-        Release:
-          SWIFT_OPTIMIZATION_LEVEL: "-O"
-          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
-          CODE_SIGNING_REQUIRED: "YES"
-        Unsigned:
-          SWIFT_OPTIMIZATION_LEVEL: "-O"
-          DEBUG_INFORMATION_FORMAT: dwarf
-          CODE_SIGN_IDENTITY: ""
-          CODE_SIGNING_REQUIRED: "NO"
-          CODE_SIGNING_ALLOWED: "NO"
-          PROVISIONING_PROFILE_SPECIFIER: ""
-          DEVELOPMENT_TEAM: ""
-
   LocSignTests:
     type: bundle.unit-test
     platform: iOS
@@ -159,18 +106,6 @@ schemes:
       gatherCoverageData: true
       targets:
         - name: LocSignTests
-    profile:
-      config: Release
-    analyze:
-      config: Debug
-    archive:
-      config: Unsigned
-  AirLoc:
-    build:
-      targets:
-        AirLoc: all
-    run:
-      config: Debug
     profile:
       config: Release
     analyze:

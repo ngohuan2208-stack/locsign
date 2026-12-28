@@ -51,7 +51,13 @@ public struct PairingCenterView: View {
                                     color: status.isValid ? LocSignTheme.statusSuccess : LocSignTheme.statusError
                                 )
                             }
-                            Text(status.detail)
+                            Text(
+                                status.isImported
+                                    ? status.detail
+                                    : (l10n.language == .vietnamese
+                                        ? "Chưa có file ghép nối. Chọn Bắt đầu ghép nối (iOS 27+) hoặc import file từ máy tính."
+                                        : "No pairing record yet. Tap Start Pairing (iOS 27+) or import a computer pairing file.")
+                            )
                                 .font(.caption)
                                 .foregroundColor(LocSignTheme.textSecondary)
                         }
@@ -132,11 +138,13 @@ public struct PairingCenterView: View {
                                     HStack(alignment: .top, spacing: 8) {
                                         LocSignPulseDot(isActive: pairingHost.state.isAdvertising, size: 7)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(pairingHost.state.detailText)
+                                            Text(pairingHost.state.localizedDetail(language: l10n.language))
                                                 .font(.caption2)
                                                 .foregroundColor(pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning)
                                             if pairingHost.incomingConnectionCount > 0 {
-                                                Text("Incoming Settings probes: \(pairingHost.incomingConnectionCount)")
+                                                Text(l10n.language == .vietnamese
+                                                    ? "Kết nối từ Cài đặt: \(pairingHost.incomingConnectionCount)"
+                                                    : "Incoming Settings probes: \(pairingHost.incomingConnectionCount)")
                                                     .font(.caption2.weight(.semibold))
                                                     .foregroundColor(LocSignTheme.statusSuccess)
                                             }

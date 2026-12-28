@@ -137,7 +137,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             -quiet
 
-      - name: Build unsigned iOS apps (LocSign & AirLoc)
+      - name: Build unsigned iOS app (LocSign)
         run: |
           set -euo pipefail
           xcodebuild \
@@ -154,21 +154,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-          xcodebuild \
-            -project LocSign.xcodeproj \
-            -scheme AirLoc \
-            -configuration Unsigned \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            DEVELOPMENT_TEAM="" \
-            build
-
-      - name: Package IPAs, ZIP, checksums & metadata
+      - name: Package IPA, checksums & metadata
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           IS_RELEASE: ${{ steps.meta.outputs.is_release }}
@@ -211,13 +197,12 @@ jobs:
           }
 
           package_app "LocSign" "com.wstudio.locsign"
-          package_app "AirLoc" "com.wstudio.airloc"
 
           (cd build/out && shasum -a 256 *.ipa > SHA256SUMS.txt)
           cat > build/out/BUILD_INFO.txt <<EOF
-          Project: LocSign & AirLoc
+          Project: LocSign
           Version: ${EXPECTED_VER}
-          Bundles: com.wstudio.locsign, com.wstudio.airloc
+          Bundle: com.wstudio.locsign
           Minimum iOS: 16.0
           Configuration: Unsigned (sign with SideStore/Xcode before installing)
           Commit: ${GITHUB_SHA}
@@ -228,15 +213,15 @@ jobs:
           if [ "${IS_RELEASE}" = "true" ]; then
             RECENT_COMMITS=$(git log -n 10 --pretty=format:"- %s (%h)" || echo "- See commit history")
             cat > build/out/RELEASE_NOTES.md <<EOF
-          # LocSign & AirLoc ${TAG}
+          # LocSign ${TAG}
 
-          > **Unsigned IPAs:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
+          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
 
           ## Highlights
-          - **LocSign** (\`com.wstudio.locsign\`): Main 4-tab sideloading app (My Apps, Install, Sources, Settings)
-          - **AirLoc** (\`com.wstudio.airloc\`): Companion installer app (Apple ID -> Pairing -> App Slots -> Install LocSign)
-          - English & Tiếng Việt language switching
-          - iOS 27+ Start Pairing guided flow (no default computer file import)
+          - Unified into a single **LocSign** (\`com.wstudio.locsign\`) app (AirLoc target removed)
+          - Fixed \`NWError -65569 (DefunctConnection)\` with dual-strategy \`NWListener\` + \`NetService\` Bonjour fallback
+          - Upgraded 3-orb animated aurora backdrop with subtle geometric depth
+          - Sequential 3D App Slots (0/1/2/3), Custom \`.p12\` / \`.mobileprovision\` Keychain support & live VYNEX downloader
 
           ## Recent Changes
           ${RECENT_COMMITS}

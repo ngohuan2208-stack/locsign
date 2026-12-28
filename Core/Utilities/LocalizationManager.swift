@@ -96,8 +96,8 @@ public final class LocalizationManager: ObservableObject {
         "pairing.guide_title": "How to Pair on iOS 27+",
         "pairing.guide_step1": "1. Open iOS Settings.",
         "pairing.guide_step2": "2. Go to Privacy & Security → Developer Mode.",
-        "pairing.guide_step3": "3. Choose the AirLoc / LocSign host advertised by the app.",
-        "pairing.guide_step4": "4. Enter the 6-digit code shown by the app into iOS Settings (requires RemotePairing host integration).",
+        "pairing.guide_step3": "3. Choose LocSign Host advertised by the app.",
+        "pairing.guide_step4": "4. Complete verification in iOS Settings (real 6-digit PIN requires RemotePairing TLV8/SRP responder).",
         "pairing.have_file_toggle": "Have a computer pairing file instead? (Advanced)",
 
         // Settings
@@ -111,7 +111,7 @@ public final class LocalizationManager: ObservableObject {
         "settings.anisette_center": "Anisette Center",
         "settings.certificates": "Certificates & Profiles",
         "settings.pairing_center": "Pairing Center",
-        "settings.airloc_installer": "AirLoc Installer",
+        "settings.airloc_installer": "Setup & Pairing Wizard",
         "settings.sign_out": "Sign Out & Return to Login",
         "settings.return_login": "Return to Sign In Screen",
 
@@ -124,14 +124,14 @@ public final class LocalizationManager: ObservableObject {
         "login.verify_code": "Verify Code",
         "login.resend": "Resend",
 
-        // AirLoc
-        "airloc.title": "AirLoc Installer",
-        "airloc.subtitle": "Companion app to pair your device, check Apple ID slots & install LocSign.",
+        // Unified Setup Wizard
+        "airloc.title": "Setup & Pairing Wizard",
+        "airloc.subtitle": "Step-by-step setup to pair your device, check slots & prepare signing.",
         "airloc.step1": "1. Apple ID Account",
         "airloc.step2": "2. Device Pairing",
         "airloc.step3": "3. Apple ID App Slots",
-        "airloc.step4": "4. Install LocSign",
-        "airloc.start_install": "Start Installing LocSign"
+        "airloc.step4": "4. Prepare & Install",
+        "airloc.start_install": "Start Setup Checks"
     ]
 
     private static let vietnameseTable: [String: String] = [
@@ -166,7 +166,7 @@ public final class LocalizationManager: ObservableObject {
         "pairing.not_paired": "Chưa ghép nối",
         "pairing.valid": "Đã lưu file ghép nối hợp lệ",
         "pairing.ios27_title": "Tự ghép nối trên máy (iOS 27+)",
-        "pairing.ios27_desc": "iOS 27+ không cần import file từ máy tính. Bấm Bắt đầu ghép nối bên dưới để xem hướng dẫn vào Cài đặt.",
+        "pairing.ios27_desc": "iOS 27+ không cần import file từ máy tính. Bấm Bắt đầu ghép nối bên dưới để phát host và mở Cài đặt.",
         "pairing.legacy_title": "Cần file ghép nối từ máy tính",
         "pairing.legacy_desc": "Phiên bản iOS này yêu cầu import file `.mobiledevicepairing` tạo từ máy tính (Mac/Windows).",
         "pairing.start_button": "Bắt đầu ghép nối",
@@ -177,8 +177,8 @@ public final class LocalizationManager: ObservableObject {
         "pairing.guide_title": "Hướng dẫn ghép nối trên iOS 27+",
         "pairing.guide_step1": "1. Mở ứng dụng Cài đặt (Settings) trên iPhone.",
         "pairing.guide_step2": "2. Vào Quyền riêng tư & Bảo mật → Chế độ nhà phát triển.",
-        "pairing.guide_step3": "3. Chọn host AirLoc / LocSign do ứng dụng phát ra trong Cài đặt.",
-        "pairing.guide_step4": "4. Nhập mã 6 số do ứng dụng hiển thị vào Cài đặt iOS (cần tích hợp RemotePairing host thật).",
+        "pairing.guide_step3": "3. Chọn LocSign Host do ứng dụng phát ra trong Cài đặt.",
+        "pairing.guide_step4": "4. Hoàn tất xác thực trong Cài đặt iOS (mã 6 số thật cần thư viện RemotePairing TLV8/SRP).",
         "pairing.have_file_toggle": "Bạn có sẵn file ghép nối từ máy tính? (Nâng cao)",
 
         // Settings
@@ -192,7 +192,7 @@ public final class LocalizationManager: ObservableObject {
         "settings.anisette_center": "Trung tâm Anisette",
         "settings.certificates": "Chứng chỉ & Profile",
         "settings.pairing_center": "Trung tâm Ghép nối",
-        "settings.airloc_installer": "Trình cài AirLoc",
+        "settings.airloc_installer": "Trình hướng dẫn ghép nối",
         "settings.sign_out": "Đăng xuất & về màn hình đăng nhập",
         "settings.return_login": "Quay lại màn hình đăng nhập",
 
@@ -205,13 +205,13 @@ public final class LocalizationManager: ObservableObject {
         "login.verify_code": "Xác nhận mã",
         "login.resend": "Gửi lại",
 
-        // AirLoc
-        "airloc.title": "Trình cài AirLoc",
-        "airloc.subtitle": "App cài đặt đi kèm giúp ghép nối, kiểm tra slot Apple ID và cài LocSign.",
+        // Unified Setup Wizard
+        "airloc.title": "Trình hướng dẫn ghép nối",
+        "airloc.subtitle": "Các bước ghép nối thiết bị, kiểm tra slot Apple ID và chuẩn bị ký app.",
         "airloc.step1": "1. Tài khoản Apple ID",
         "airloc.step2": "2. Ghép nối thiết bị",
         "airloc.step3": "3. Kiểm tra Slot Apple ID",
-        "airloc.step4": "4. Cài đặt LocSign",
-        "airloc.start_install": "Bắt đầu cài LocSign"
+        "airloc.step4": "4. Chuẩn bị & Cài đặt",
+        "airloc.start_install": "Bắt đầu kiểm tra"
     ]
 }
