@@ -8,6 +8,7 @@ struct LocSignApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var environment = AppEnvironment.live()
     @StateObject private var coordinator = AppCoordinator()
+    @StateObject private var l10n = LocalizationManager()
 
     var body: some Scene {
         WindowGroup {
@@ -23,6 +24,7 @@ struct LocSignApp: App {
             }
             .environmentObject(environment)
             .environmentObject(coordinator)
+            .environmentObject(l10n)
             .preferredColorScheme(.dark)
             .task {
                 let info = DeviceInfoProvider.current()

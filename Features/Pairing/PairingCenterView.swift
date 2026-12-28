@@ -1,22 +1,31 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
-/// Device Pairing Center ("Ghép nối") — import, validate, inspect (redacted), and remove `.mobiledevicepairing` files.
-/// Raw pairing records and private keys are stored strictly in the iOS Keychain and never logged or displayed.
+/// Device Pairing Center ("Ghép nối"):
+/// - iOS 27+: Hides computer file import by default, shows **Start Pairing** with step-by-step
+///   Settings instructions, **Open iOS Settings**, and 6-digit pairing code input.
+/// - Below iOS 27: Prompts to import a `.mobiledevicepairing` file generated from a computer.
+/// Never creates fake pairing records or logs private keys.
 public struct PairingCenterView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var l10n: LocalizationManager
 
     @State private var status: PairingStatus = .unconfigured
     @State private var summary: PairingRecordSummary?
     @State private var isShowingImporter = false
     @State private var showDeleteConfirm = false
+    @State private var showStartPairingGuide = false
+    @State private var showAdvancedFileImport = false
+    @State private var pairCode = ""
     @State private var feedbackMessage: String?
     @State private var isError = false
 
     public init() {}
 
     public var body: some View {
-        ZStack {
+        let osMode = PairingService.currentOSPairingMode()
+        return ZStack {
             LocSignBackdrop()
 
             ScrollView {
@@ -32,7 +41,7 @@ public struct PairingCenterView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 10) {
                                 LocSignPulseDot(isActive: status.isValid, size: 9)
-                                Text(status.isValid ? "Pairing Record Valid" : "Not Paired")
+                                Text(status.isValid ? l10n.t("pairing.valid") : l10n.t("pairing.not_paired"))
                                     .font(.headline)
                                     .foregroundColor(LocSignTheme.textPrimary)
                                 Spacer()
@@ -48,11 +57,10 @@ public struct PairingCenterView: View {
                     }
 
                     GlassCard {
-                        let osMode = PairingService.currentOSPairingMode()
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 8) {
                                 LocSignPulseDot(isActive: osMode.isAutoPairingEligible, size: 8)
-                                Text(osMode.isAutoPairingEligible ? "On-Device Pairing Eligible" : "Computer Pairing File Required")
+                                Text(osMode.isAutoPairingEligible ? l10n.t("pairing.ios27_title") : l10n.t("pairing.legacy_title"))
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundColor(LocSignTheme.textPrimary)
                                 Spacer()
@@ -61,10 +69,110 @@ public struct PairingCenterView: View {
                                     color: osMode.isAutoPairingEligible ? LocSignTheme.statusSuccess : LocSignTheme.statusWarning
                                 )
                             }
-                            Text(osMode.explanation)
+                            Text(osMode.isAutoPairingEligible ? l10n.t("pairing.ios27_desc") : l10n.t("pairing.legacy_desc"))
                                 .font(.caption2)
                                 .foregroundColor(LocSignTheme.textSecondary)
                         }
+                    }
+
+                    if osMode.isAutoPairingEligible {
+                        // iOS 27+: Start Pairing button + guided Settings instructions (NO default Import button)
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                showStartPairingGuide = true
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "link.circle.fill")
+                                Text(l10n.t("pairing.start_button"))
+                                    .fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(LocSignTheme.accent)
+
+                        if showStartPairingGuide {
+                            GlassCard {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(l10n.t("pairing.guide_title"))
+                                        .font(LocSignTypography.sectionHeader)
+                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    Text(l10n.t("pairing.guide_step1")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+                                    Text(l10n.t("pairing.guide_step2")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+                                    Text(l10n.t("pairing.guide_step3")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+                                    Text(l10n.t("pairing.guide_step4")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+
+                                    Button {
+                                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    } label: {
+                                        Label(l10n.t("pairing.open_settings"), systemImage: "gearshape.fill")
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 6)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(LocSignTheme.accentSecondary)
+
+                                    HStack(spacing: 8) {
+                                        TextField("6-digit code", text: $pairCode)
+                                            .keyboardType(.numberPad)
+                                            .font(.body.monospacedDigit())
+                                            .padding(10)
+                                            .background(LocSignTheme.backgroundPrimary.opacity(0.75))
+                                            .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                                            .onChange(of: pairCode) { newValue in
+                                                pairCode = String(newValue.filter(\.isNumber).prefix(6))
+                                            }
+                                        Button(l10n.t("login.verify_code")) {
+                                            pairCode = ""
+                                            isError = true
+                                            feedbackMessage = "iOS 27 on-device pairing requires privileged OS pairing transport not yet available in the standard sandbox. No fake pairing record was created."
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(LocSignTheme.accent)
+                                        .disabled(pairCode.count < 6)
+                                    }
+                                }
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+
+                        // Hidden by default on iOS 27+, available only under Advanced disclosure
+                        DisclosureGroup(isExpanded: $showAdvancedFileImport) {
+                            Button {
+                                isShowingImporter = true
+                            } label: {
+                                Label(status.isImported ? l10n.t("pairing.replace_button") : l10n.t("pairing.import_button"), systemImage: "doc.badge.plus")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.top, 6)
+                        } label: {
+                            Text(l10n.t("pairing.have_file_toggle"))
+                                .font(.caption2)
+                                .foregroundColor(LocSignTheme.textSecondary)
+                        }
+                        .padding(.horizontal, 4)
+                    } else {
+                        // Below iOS 27: Require computer-generated pairing file import
+                        Button {
+                            isShowingImporter = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "doc.badge.plus")
+                                Text(status.isImported ? l10n.t("pairing.replace_button") : l10n.t("pairing.import_button"))
+                                    .fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(LocSignTheme.accent)
                     }
 
                     if let s = summary {
@@ -103,46 +211,21 @@ public struct PairingCenterView: View {
                         }
                     }
 
-                    Button {
-                        isShowingImporter = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "doc.badge.plus")
-                            Text(status.isImported ? "Replace Pairing File" : "Import Pairing File")
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(LocSignTheme.accent)
-
                     if status.isImported {
                         Button(role: .destructive) {
                             showDeleteConfirm = true
                         } label: {
-                            Label("Remove Pairing Record", systemImage: "trash")
+                            Label(l10n.t("pairing.remove_button"), systemImage: "trash")
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(.bordered)
                     }
-
-                    GlassCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("Security & Sandbox Note", systemImage: "lock.shield.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(LocSignTheme.accentSecondary)
-                            Text("Your `.mobiledevicepairing` file is stored only inside the encrypted iOS Keychain. Private keys are never displayed or logged. Active LocalVPN loopback + pairing record are required for sideloading tools, though direct `lockdownd` access remains restricted on stock iOS without a verified tunnel transport.")
-                                .font(.caption2)
-                                .foregroundColor(LocSignTheme.textSecondary)
-                        }
-                    }
                 }
                 .padding(LocSignTheme.standardSpacing)
             }
         }
-        .navigationTitle("Pairing Center")
+        .navigationTitle(l10n.t("pairing.title"))
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
             isPresented: $isShowingImporter,
@@ -169,13 +252,9 @@ public struct PairingCenterView: View {
     private func checkRow(_ label: String, ok: Bool, value: String) -> some View {
         HStack {
             LocSignPulseDot(isActive: ok, size: 6)
-            Text(label)
-                .font(.caption)
-                .foregroundColor(LocSignTheme.textSecondary)
+            Text(label).font(.caption).foregroundColor(LocSignTheme.textSecondary)
             Spacer()
-            Text(value)
-                .font(LocSignTypography.monospace)
-                .foregroundColor(ok ? LocSignTheme.textPrimary : LocSignTheme.statusError)
+            Text(value).font(LocSignTypography.monospace).foregroundColor(ok ? LocSignTheme.textPrimary : LocSignTheme.statusError)
         }
     }
 

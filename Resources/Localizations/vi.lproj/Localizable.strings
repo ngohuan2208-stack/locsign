@@ -1,0 +1,9 @@
+/* LocSign Vietnamese Localizations */
+
+"app.name" = "LocSign";
+"app.tagline" = "Ký cục bộ. Cài đặt tự do.";
+
+"tab.my_apps" = "Ứng dụng";
+"tab.install" = "Cài đặt";
+"tab.sources" = "Nguồn";
+"tab.settings" = "Cài đặt chung";

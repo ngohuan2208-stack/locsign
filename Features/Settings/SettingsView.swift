@@ -6,6 +6,7 @@ import SwiftUI
 public struct SettingsView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var coordinator: AppCoordinator
+    @EnvironmentObject private var l10n: LocalizationManager
     @State private var deviceInfo = DeviceInfoProvider.current()
     @State private var authState: AuthenticationState = .signedOut
     @State private var pairingStatus: PairingStatus = .unconfigured
@@ -19,31 +20,42 @@ public struct SettingsView: View {
                 LocSignBackdrop()
 
                 List {
-                    Section("Account & Signing") {
+                    Section(l10n.t("settings.section_prefs")) {
+                        Picker(selection: $l10n.language) {
+                            ForEach(AppLanguage.allCases) { lang in
+                                Text(lang.displayName).tag(lang)
+                            }
+                        } label: {
+                            Label(l10n.t("common.language"), systemImage: "globe")
+                        }
+                    }
+                    .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
+
+                    Section(l10n.t("settings.section_account")) {
                         NavigationLink {
                             AppleAccountCenterView()
                         } label: {
-                            Label("Apple Account Center", systemImage: "person.crop.circle")
+                            Label(l10n.t("settings.account_center"), systemImage: "person.crop.circle")
                         }
                         NavigationLink {
                             AnisetteCenterView()
                         } label: {
-                            Label("Anisette Center", systemImage: "network.badge.shield.half.filled")
+                            Label(l10n.t("settings.anisette_center"), systemImage: "network.badge.shield.half.filled")
                         }
                         NavigationLink {
                             CertificateManagerView()
                         } label: {
-                            Label("Certificates & Profiles", systemImage: "checkmark.seal")
+                            Label(l10n.t("settings.certificates"), systemImage: "checkmark.seal")
                         }
                         NavigationLink {
                             PairingCenterView()
                         } label: {
-                            Label("Pairing Center", systemImage: "link.badge.plus")
+                            Label(l10n.t("settings.pairing_center"), systemImage: "link.badge.plus")
                         }
                         NavigationLink {
                             AirLocInstallerView()
                         } label: {
-                            Label("AirLoc Installer", systemImage: "arrow.down.app")
+                            Label(l10n.t("settings.airloc_installer"), systemImage: "arrow.down.app")
                         }
                         Button(role: .destructive) {
                             Task {
@@ -51,12 +63,12 @@ public struct SettingsView: View {
                                 coordinator.returnToLogin()
                             }
                         } label: {
-                            Label(coordinator.isOfflineMode ? "Return to Sign In Screen" : "Sign Out & Return to Login", systemImage: "rectangle.portrait.and.arrow.right")
+                            Label(coordinator.isOfflineMode ? l10n.t("settings.return_login") : l10n.t("settings.sign_out"), systemImage: "rectangle.portrait.and.arrow.right")
                         }
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 
-                    Section("Operations") {
+                    Section(l10n.t("settings.section_ops")) {
                         NavigationLink {
                             RefreshCenterView()
                         } label: {
@@ -80,7 +92,7 @@ public struct SettingsView: View {
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 
-                    Section("Device & Storage") {
+                    Section(l10n.t("settings.section_device")) {
                         NavigationLink {
                             DeviceInfoView()
                         } label: {
@@ -95,7 +107,7 @@ public struct SettingsView: View {
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 
-                    Section("About") {
+                    Section(l10n.t("settings.section_about")) {
                         NavigationLink {
                             ReleaseInfoView()
                         } label: {
@@ -110,7 +122,7 @@ public struct SettingsView: View {
                 }
                 .scrollContentBackground(.hidden)
             }
-            .navigationTitle("Settings")
+            .navigationTitle(l10n.t("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .task {
                 deviceInfo = DeviceInfoProvider.current()

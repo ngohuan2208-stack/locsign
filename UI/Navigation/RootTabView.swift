@@ -31,6 +31,7 @@ public enum AppTab: String, CaseIterable, Identifiable {
 /// Four-tab root shell with native SwiftUI TabView.
 public struct RootTabView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
+    @EnvironmentObject private var l10n: LocalizationManager
 
     public init() {}
 
@@ -38,25 +39,25 @@ public struct RootTabView: View {
         TabView(selection: $coordinator.selectedTab) {
             MyAppsView()
                 .tabItem {
-                    Label(AppTab.myApps.title, systemImage: AppTab.myApps.systemImage)
+                    Label(l10n.t("tab.my_apps"), systemImage: AppTab.myApps.systemImage)
                 }
                 .tag(AppTab.myApps)
 
             InstallView()
                 .tabItem {
-                    Label(AppTab.install.title, systemImage: AppTab.install.systemImage)
+                    Label(l10n.t("tab.install"), systemImage: AppTab.install.systemImage)
                 }
                 .tag(AppTab.install)
 
             SourcesView()
                 .tabItem {
-                    Label(AppTab.sources.title, systemImage: AppTab.sources.systemImage)
+                    Label(l10n.t("tab.sources"), systemImage: AppTab.sources.systemImage)
                 }
                 .tag(AppTab.sources)
 
             SettingsView()
                 .tabItem {
-                    Label(AppTab.settings.title, systemImage: AppTab.settings.systemImage)
+                    Label(l10n.t("tab.settings"), systemImage: AppTab.settings.systemImage)
                 }
                 .tag(AppTab.settings)
         }

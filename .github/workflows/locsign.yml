@@ -137,7 +137,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             -quiet
 
-      - name: Build unsigned iOS app
+      - name: Build unsigned iOS apps (LocSign & AirLoc)
         run: |
           set -euo pipefail
           xcodebuild \
@@ -154,47 +154,71 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Package IPA, ZIP, checksums & metadata
+          xcodebuild \
+            -project LocSign.xcodeproj \
+            -scheme AirLoc \
+            -configuration Unsigned \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package IPAs, ZIP, checksums & metadata
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           IS_RELEASE: ${{ steps.meta.outputs.is_release }}
         run: |
           set -euo pipefail
-          APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
-          LABEL="${TAG:-unsigned}"
-          IPA_NAME="LocSign-${LABEL}-unsigned.ipa"
-          ZIP_NAME="LocSign-${LABEL}-unsigned.zip"
-          if [ "${IS_RELEASE}" != "true" ]; then
-            IPA_NAME="LocSign-unsigned.ipa"
-            ZIP_NAME="LocSign-unsigned.zip"
-          fi
-
-          rm -rf build/stage build/out
-          mkdir -p build/stage/Payload build/out
-          cp -R "${APP_PATH}" build/stage/Payload/LocSign.app
-          (cd build/stage && zip -rq -y ../out/${IPA_NAME} Payload)
-          cp "build/out/${IPA_NAME}" "build/out/${ZIP_NAME}"
-
-          PLIST_TMP=$(mktemp)
-          trap 'rm -f "${PLIST_TMP}"' EXIT
-          unzip -p "build/out/${IPA_NAME}" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
-          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
-          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
-          test "${BUNDLE_ID}" = "com.wstudio.locsign"
-          test "${MIN_OS}" = "16.0"
-
-          APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
-          APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
-          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "${PLIST_TMP}" >/dev/null
           EXPECTED_VER=$(python3 -c "import re; print(re.search(r'MARKETING_VERSION:\s*\"([^\"]+)\"', open('project.yml').read()).group(1))")
-          test "${APP_VER}" = "${EXPECTED_VER}"
-          echo "Verified IPA Info.plist: version=${APP_VER} (${APP_BUILD}), UILaunchScreen present."
-          (cd build/out && shasum -a 256 "${IPA_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
+          rm -rf build/stage build/out
+          mkdir -p build/out
+
+          package_app() {
+            local APP_NAME="$1"
+            local EXPECTED_BUNDLE="$2"
+            local APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/${APP_NAME}.app"
+            local LABEL="${TAG:-unsigned}"
+            local IPA_NAME="${APP_NAME}-${LABEL}-unsigned.ipa"
+            if [ "${IS_RELEASE}" != "true" ]; then
+              IPA_NAME="${APP_NAME}-unsigned.ipa"
+            fi
+
+            rm -rf build/stage
+            mkdir -p build/stage/Payload
+            cp -R "${APP_PATH}" "build/stage/Payload/${APP_NAME}.app"
+            (cd build/stage && zip -rq -y "../out/${IPA_NAME}" Payload)
+
+            local PLIST_TMP
+            PLIST_TMP=$(mktemp)
+            unzip -p "build/out/${IPA_NAME}" "Payload/${APP_NAME}.app/Info.plist" > "${PLIST_TMP}"
+            local BUNDLE_ID MIN_OS APP_VER APP_BUILD
+            BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
+            MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
+            APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
+            APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
+            /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "${PLIST_TMP}" >/dev/null
+            rm -f "${PLIST_TMP}"
+
+            test "${BUNDLE_ID}" = "${EXPECTED_BUNDLE}"
+            test "${MIN_OS}" = "16.0"
+            test "${APP_VER}" = "${EXPECTED_VER}"
+            echo "Verified ${IPA_NAME}: bundle=${BUNDLE_ID}, version=${APP_VER} (${APP_BUILD}), UILaunchScreen present."
+          }
+
+          package_app "LocSign" "com.wstudio.locsign"
+          package_app "AirLoc" "com.wstudio.airloc"
+
+          (cd build/out && shasum -a 256 *.ipa > SHA256SUMS.txt)
           cat > build/out/BUILD_INFO.txt <<EOF
-          Project: LocSign
-          Version: ${APP_VER} (${APP_BUILD})
-          Bundle ID: ${BUNDLE_ID}
-          Minimum iOS: ${MIN_OS}
+          Project: LocSign & AirLoc
+          Version: ${EXPECTED_VER}
+          Bundles: com.wstudio.locsign, com.wstudio.airloc
+          Minimum iOS: 16.0
           Configuration: Unsigned (sign with SideStore/Xcode before installing)
           Commit: ${GITHUB_SHA}
           Ref: ${GITHUB_REF_NAME}
@@ -204,13 +228,15 @@ jobs:
           if [ "${IS_RELEASE}" = "true" ]; then
             RECENT_COMMITS=$(git log -n 10 --pretty=format:"- %s (%h)" || echo "- See commit history")
             cat > build/out/RELEASE_NOTES.md <<EOF
-          # LocSign ${TAG}
+          # LocSign & AirLoc ${TAG}
 
-          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
+          > **Unsigned IPAs:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
 
           ## Highlights
-          - Version \`${APP_VER} (${APP_BUILD})\`
-          - Built on \`macos-26-intel\` from commit \`${GITHUB_SHA}\`
+          - **LocSign** (\`com.wstudio.locsign\`): Main 4-tab sideloading app (My Apps, Install, Sources, Settings)
+          - **AirLoc** (\`com.wstudio.airloc\`): Companion installer app (Apple ID -> Pairing -> App Slots -> Install LocSign)
+          - English & Tiếng Việt language switching
+          - iOS 27+ Start Pairing guided flow (no default computer file import)
 
           ## Recent Changes
           ${RECENT_COMMITS}
