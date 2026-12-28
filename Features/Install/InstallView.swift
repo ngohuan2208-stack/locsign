@@ -1,14 +1,15 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Tab 2 — Install
-/// Imports an IPA archive and runs the real pure-Swift IPA Inspector (ZIP security,
-/// SHA-256 checksum, Info.plist, frameworks/dylibs/extensions, embedded.mobileprovision).
+/// Tab 2 — Install (v0.2.0 Redesigned Workspace)
+/// Supports real pure-Swift IPA inspection, Recent Imports, Pre-Signing Review,
+/// and transparent 8-step signing readiness (never fakes progress or success).
 public struct InstallView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var isShowingImporter = false
     @State private var remoteURLText = ""
     @State private var latestReport: IPAInspectionReport?
+    @State private var recentReports: [IPAInspectionReport] = []
     @State private var statusMessage: String?
     @State private var lastErrorMessage: String?
     @State private var isWorking = false
@@ -21,8 +22,8 @@ public struct InstallView: View {
                 LocSignBackdrop()
 
                 ScrollView {
-                    VStack(spacing: LocSignTheme.standardSpacing) {
-                        importCard
+                    VStack(spacing: 14) {
+                        importHeroCard
 
                         if let report = latestReport {
                             NavigationLink {
@@ -31,18 +32,22 @@ public struct InstallView: View {
                                 latestReportCard(report)
                             }
                             .buttonStyle(.plain)
+
+                            preSigningReviewCard(report)
+                        }
+
+                        if recentReports.count > 1 {
+                            recentImportsCard
                         }
 
                         urlImportCard
+                        signingStepsCard
 
                         if let statusMessage {
                             GlassCard {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: "info.circle.fill")
-                                        .foregroundColor(LocSignTheme.accentSecondary)
-                                    Text(statusMessage)
-                                        .font(.subheadline)
-                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    Image(systemName: "info.circle.fill").foregroundColor(LocSignTheme.accentSecondary)
+                                    Text(statusMessage).font(.caption).foregroundColor(LocSignTheme.textPrimary)
                                 }
                             }
                         }
@@ -50,24 +55,20 @@ public struct InstallView: View {
                         if let lastErrorMessage {
                             GlassCard {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundColor(LocSignTheme.statusWarning)
-                                    Text(lastErrorMessage)
-                                        .font(.subheadline)
-                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(LocSignTheme.statusWarning)
+                                    Text(lastErrorMessage).font(.caption).foregroundColor(LocSignTheme.textPrimary)
                                 }
                             }
                         }
-
-                        pipelineStatusCard
                     }
                     .padding(LocSignTheme.standardSpacing)
                 }
             }
             .navigationTitle("Install")
+            .navigationBarTitleDisplayMode(.inline)
             .fileImporter(
                 isPresented: $isShowingImporter,
-                allowedContentTypes: [ipaContentType, .zip],
+                allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data, .zip],
                 allowsMultipleSelection: false
             ) { result in
                 handleFileImport(result)
@@ -75,50 +76,40 @@ public struct InstallView: View {
         }
     }
 
-    private var ipaContentType: UTType {
-        UTType(filenameExtension: "ipa") ?? .data
-    }
-
-    private var importCard: some View {
+    private var importHeroCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    LocSignAssets.States.noIPA
+            VStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    LocSignAssets.Heroes.ipaPackage
                         .resizable()
-                        .scaledToFit()
-                        .frame(width: 44, height: 44)
-                        .foregroundColor(LocSignTheme.accentSecondary)
+                        .scaledToFill()
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Import & Inspect IPA")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("IPA Import & Inspector")
                             .font(.headline)
                             .foregroundColor(LocSignTheme.textPrimary)
-                        Text("ZIP Slip, bomb, Info.plist & SHA-256")
+                        Text("ZIP Slip, bomb guard, Info.plist & SHA-256")
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
+                        StatusBadge(title: "Inspector Active", color: LocSignTheme.statusSuccess)
                     }
                     Spacer()
-                    StatusBadge(title: "Inspector Active", color: LocSignTheme.statusSuccess)
                 }
 
                 Button {
                     isShowingImporter = true
                 } label: {
                     HStack {
-                        if isWorking {
-                            ProgressView().tint(.white)
-                        } else {
-                            LocSignAssets.Icons.installIPA
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 18, height: 18)
-                        }
-                        Text(isWorking ? "Analyzing IPA..." : "Choose IPA from Files")
+                        if isWorking { ProgressView().tint(.white) }
+                        else { Image(systemName: "doc.badge.plus") }
+                        Text(isWorking ? "Analyzing IPA..." : "Import IPA from Files")
                             .fontWeight(.semibold)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 11)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(LocSignTheme.accent)
@@ -130,7 +121,7 @@ public struct InstallView: View {
     private func latestReportCard(_ report: IPAInspectionReport) -> some View {
         GlassCard {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(report.metadata?.appName ?? report.fileName)
                         .font(.headline)
                         .foregroundColor(LocSignTheme.textPrimary)
@@ -139,41 +130,37 @@ public struct InstallView: View {
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
                     }
-                    Text("\(report.entryCount) entries • Tap for full inspection report")
+                    Text("\(report.entryCount) entries • Tap to inspect full report")
                         .font(.caption2)
                         .foregroundColor(LocSignTheme.accentSecondary)
                 }
                 Spacer()
                 StatusBadge(
-                    title: report.hasBlockingIssues ? "Issues" : "Inspected",
+                    title: report.hasBlockingIssues ? "Issues" : "Valid",
                     color: report.hasBlockingIssues ? LocSignTheme.statusError : LocSignTheme.statusSuccess
                 )
             }
         }
     }
 
-    private var urlImportCard: some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Validate Remote HTTPS URL")
-                    .font(.headline)
+    private func preSigningReviewCard(_ report: IPAInspectionReport) -> some View {
+        let slots = AppSlotCalculator.calculate(account: nil, apps: [], includeLocSignSelfSlot: true)
+        return GlassCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pre-Signing Review")
+                    .font(LocSignTypography.sectionHeader)
                     .foregroundColor(LocSignTheme.textPrimary)
-
-                TextField("https://example.com/app.ipa", text: $remoteURLText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .padding(12)
-                    .background(LocSignTheme.backgroundPrimary.opacity(0.6))
-                    .cornerRadius(LocSignTheme.cornerRadiusMedium)
-                    .foregroundColor(LocSignTheme.textPrimary)
-
-                Button {
-                    validateRemoteURL()
+                reviewRow("Target Bundle ID", report.metadata?.bundleIdentifier ?? "Unknown")
+                reviewRow("Entitlements Found", "\(report.metadata?.entitlements.count ?? 0)")
+                reviewRow("Account", "Not Signed In")
+                reviewRow("Tracked App Slots", slots.availableAppSlots.map { "\($0) available (local)" } ?? "Unlimited")
+                NavigationLink {
+                    AppleAccountCenterView()
                 } label: {
-                    Label("Validate URL", systemImage: "link")
+                    Text("Configure Account & Anisette")
+                        .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 8)
                 }
                 .buttonStyle(.bordered)
                 .tint(LocSignTheme.accentSecondary)
@@ -181,27 +168,82 @@ public struct InstallView: View {
         }
     }
 
-    private var pipelineStatusCard: some View {
+    private var recentImportsCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Pipeline Readiness")
-                    .font(.headline)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent Imports")
+                    .font(LocSignTypography.sectionHeader)
                     .foregroundColor(LocSignTheme.textPrimary)
-
-                pipelineRow(title: "Archive security & Info.plist inspector", status: "Active", color: LocSignTheme.statusSuccess)
-                pipelineRow(title: "SHA-256 verification", status: "Active", color: LocSignTheme.statusSuccess)
-                pipelineRow(title: "Apple ID & Anisette auth", status: "Phase 5", color: LocSignTheme.statusNeutral)
-                pipelineRow(title: "On-device code signing", status: "Phase 5", color: LocSignTheme.statusNeutral)
-                pipelineRow(title: "Device installation", status: "Sandbox Limited", color: LocSignTheme.statusWarning)
+                ForEach(recentReports.prefix(5)) { item in
+                    NavigationLink {
+                        IPAInspectorView(report: item)
+                    } label: {
+                        HStack {
+                            Text(item.metadata?.appName ?? item.fileName)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(LocSignTheme.textPrimary)
+                            Spacer()
+                            Text(item.analyzedAt.locSignShortDateTime)
+                                .font(.caption2)
+                                .foregroundColor(LocSignTheme.textSecondary)
+                        }
+                    }
+                }
             }
         }
     }
 
-    private func pipelineRow(title: String, status: String, color: Color) -> some View {
+    private var urlImportCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Validate HTTPS IPA URL")
+                    .font(LocSignTypography.sectionHeader)
+                    .foregroundColor(LocSignTheme.textPrimary)
+                TextField("https://example.com/app.ipa", text: $remoteURLText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .padding(10)
+                    .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                Button("Validate URL") {
+                    validateRemoteURL()
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var signingStepsCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Signing & Install Pipeline")
+                    .font(LocSignTypography.sectionHeader)
+                    .foregroundColor(LocSignTheme.textPrimary)
+                stepRow("1. Preparing & Validating IPA", "Active", LocSignTheme.statusSuccess)
+                stepRow("2. Validating Certificate", "Requires Auth", LocSignTheme.statusNeutral)
+                stepRow("3. Validating Provisioning Profile", "Requires Auth", LocSignTheme.statusNeutral)
+                stepRow("4. Resolving Entitlements", "Inspector Ready", LocSignTheme.statusSuccess)
+                stepRow("5. Signing Frameworks", "Not Integrated", LocSignTheme.statusNeutral)
+                stepRow("6. Signing Main Application", "Not Integrated", LocSignTheme.statusNeutral)
+                stepRow("7. Verifying Signature", "Not Integrated", LocSignTheme.statusNeutral)
+                stepRow("8. Device Installation", "Sandbox Limited", LocSignTheme.statusWarning)
+            }
+        }
+    }
+
+    private func reviewRow(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(title)
-                .font(.subheadline)
-                .foregroundColor(LocSignTheme.textSecondary)
+            Text(label).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+            Spacer()
+            Text(value).font(.caption.weight(.medium)).foregroundColor(LocSignTheme.textPrimary)
+        }
+    }
+
+    private func stepRow(_ label: String, _ status: String, _ color: Color) -> some View {
+        HStack {
+            Text(label).font(.caption).foregroundColor(LocSignTheme.textSecondary)
             Spacer()
             StatusBadge(title: status, color: color)
         }
@@ -210,7 +252,6 @@ public struct InstallView: View {
     private func handleFileImport(_ result: Result<[URL], Error>) {
         statusMessage = nil
         lastErrorMessage = nil
-
         switch result {
         case let .failure(error):
             lastErrorMessage = error.localizedDescription
@@ -219,24 +260,19 @@ public struct InstallView: View {
             isWorking = true
             Task {
                 defer { isWorking = false }
+                let taskID = await environment.taskManager.start(title: "Inspect \(url.lastPathComponent)", category: "IPA")
                 do {
                     await environment.activityCenter.record(
-                        ActivityRecord(
-                            taskType: .ipaImported,
-                            status: .info,
-                            summary: "Imported \(url.lastPathComponent)"
-                        )
+                        ActivityRecord(taskType: .ipaImported, status: .info, summary: "Imported \(url.lastPathComponent)")
                     )
                     let report = try await environment.ipaProcessor.analyzeIPA(at: url)
                     latestReport = report
-                    statusMessage = "Analysis complete for '\(report.fileName)'. Tap the report card above to inspect details."
+                    recentReports.insert(report, at: 0)
+                    await environment.taskManager.finish(id: taskID, state: .completed)
+                    statusMessage = "Inspection complete for '\(report.fileName)'."
                 } catch {
                     lastErrorMessage = error.localizedDescription
-                    await environment.logger.log(
-                        level: .error,
-                        category: "Install",
-                        message: "IPA inspection failed: \(error.localizedDescription)"
-                    )
+                    await environment.taskManager.finish(id: taskID, state: .failed, errorDetail: error.localizedDescription)
                 }
             }
         }

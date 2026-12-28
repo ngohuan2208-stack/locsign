@@ -1,12 +1,24 @@
 import SwiftUI
 
-/// Typed accessors for LocSign's vector branding, feature icons, and state illustrations.
+/// Typed accessors for LocSign's 3D PNG hero assets and existing catalog items.
+/// Note: All new v0.2.0 assets are raster PNGs (no new SVGs).
 public enum LocSignAssets {
     // Branding
     public static let logo = Image("LocSignLogo")
     public static let logoMonochrome = Image("LocSignLogoMonochrome")
 
-    // Feature icons (template vectors)
+    // v0.2.0 3D PNG Hero Illustrations
+    public enum Heroes {
+        public static let brandCube = Image("HeroBrandCube")
+        public static let accountAuth = Image("HeroAccountAuth")
+        public static let appSlots = Image("HeroAppSlots")
+        public static let ipaPackage = Image("HeroIPAPackage")
+        public static let securityShield = Image("HeroSecurityShield")
+        public static let sourceCatalog = Image("HeroSourceCatalog")
+        public static let activityRefresh = Image("HeroActivityRefresh")
+    }
+
+    // Legacy feature icons (from v0.1.0)
     public enum Icons {
         public static let myApps = Image("icon-my-apps")
         public static let installIPA = Image("icon-install-ipa")
@@ -25,7 +37,7 @@ public enum LocSignAssets {
         public static let activityHistory = Image("icon-activity-history")
     }
 
-    // Empty & task state vectors
+    // Legacy state vectors (from v0.1.0)
     public enum States {
         public static let noApps = Image("state-no-apps")
         public static let noCerts = Image("state-no-certs")

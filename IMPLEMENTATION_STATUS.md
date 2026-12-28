@@ -1,24 +1,34 @@
-# Implementation Status
+# Implementation Status — LocSign v0.2.0
 
-Last updated: `v0.1.0` (Asset System, IPA Inspector, Activity Center & Automated Release)
+Every capability is classified honestly below. Having a UI screen does **not** count as completed functionality.
 
-## Phase Status
+## Implemented and Verified (CI Unsigned Build + Static Checks)
+- Single unified GitHub Actions workflow (`.github/workflows/locsign.yml`) on `macos-26-intel` with prebuilt `xcodegen.zip` (~2s setup, ~2m total build & release).
+- Automated versioned GitHub Release publishing (`LocSign-vX.Y.Z-unsigned.ipa`, `.zip`, `SHA256SUMS.txt`, `BUILD_INFO.txt`, `RELEASE_NOTES.md`).
+- Cohesive **3D PNG Asset System** (no new SVGs): 1024×1024 `AppIcon.png` + 7 custom 3D frosted-glass PNG hero illustrations (`HeroBrandCube`, `HeroAccountAuth`, `HeroAppSlots`, `HeroIPAPackage`, `HeroSecurityShield`, `HeroSourceCatalog`, `HeroActivityRefresh`) + adaptive Light/Dark `Colors/`.
+- Security primitives: `URLValidator` (HTTPS enforcement), `PathValidator` (ZIP Slip & traversal), `Redactor` (password/OTP/token/Anisette header scrubbing), `KeychainStore`.
 
-| Phase | Area | Status | Notes |
-| --- | --- | --- | --- |
-| Phase 1 | Repository audit, architecture, XcodeGen | **Completed** | Zero external dependencies; strict `Sendable` models & protocols. |
-| Phase 2 | Asset System & branding | **Completed** | 11 adaptive Light/Dark colors, Light/Dark & monochrome logos, 15 template icons, 13 state vectors in `Assets.xcassets`. |
-| Phase 3 | Advanced App Management | **Completed (Data & UI)** | 8 statuses, separate certificate & provisioning expiration dates, Activity Center. |
-| Phase 4 | Certificate Manager & IPA Inspector | **Completed (Inspector & UI)** | Pure-Swift ZIP Central Directory reader, ZIP Slip/bomb checks, `Info.plist`, `mobileprovision` plist extraction, SHA-256, `ExpirationEvaluator`. |
-| Phase 5 | Signing, Anisette & Device Installer | **Pending (Stubs Only)** | Explicit `LocSignError.notImplemented` / `sandboxRestricted`. Needs library evaluation and physical-device verification. |
-| Phase 6 | GitHub Actions build pipeline | **Completed** | `build.yml` produces IPA, ZIP, `SHA256SUMS.txt`, and `BUILD_INFO.txt`. |
-| Phase 7 | Automated tag-based GitHub Release | **Completed** | `release.yml` validates tag vs `project.yml`, runs tests & build, publishes release with 5 verified assets. `sign-optional.yml` added. |
-| Phase 8 | Testing & documentation | **Completed (Simulator XCTest)** | Real ZIP/Info.plist, ZIP Slip, expiration, Bundle ID matching, release tag validation, and redaction tests. |
-| Phase 9 | Physical-device validation | **Pending** | Requires testing signed build on physical iPhone hardware. |
+## Implemented but Not Verified (On Physical iPhone)
+- Pure-Swift `ZIPArchiveReader` & `IPAProcessor` (`Info.plist`, frameworks/dylibs/extensions, `embedded.mobileprovision` plist extraction, SHA-256 checksum, `IPAInspectorView`).
+- `AppSlotCalculator` (configurable limits, **LocSign Self-Slot Accounting**, multi-account Team ID isolation, 7d/3d/1d/expired warnings).
+- Native SwiftUI `AppSlotGauge` & `UsageProgressBar` (Canvas/Shape, zero SVG).
+- `SourceRepositoryService` (HTTPS JSON AltStore-compatible source fetching, persistence, search, refresh, remove).
+- `ActivityCenterService`, `TaskManagerService`, `StorageManagerService` (safe cache/temp clearing preserving Documents).
+- Redesigned 4-tab SwiftUI shell (`My Apps`, `Install`, `Sources`, `Settings`) plus `AppleAccountCenterView`, `AnisetteCenterView`, `ApplicationDetailView`, `CertificateManagerView`, `RefreshCenterView`, `SigningDiagnosticsView`, `DeviceInfoView`, `ReleaseInfoView`.
 
-## Known iOS Sandbox Limitations
+## Partially Implemented
+- Apple Account Center UI, 2FA entry form, multi-account model isolation, and redacted authentication history (awaiting real SRP/GSA authentication provider integration).
+- Anisette Center endpoint configuration & HTTPS validation (awaiting protocol client implementation).
+- Pre-Signing Review and 8-step Signing Progress display (reflects real active vs unintegrated state).
 
-- Stock sandboxed iOS apps cannot directly access `lockdownd` or `installation_proxy`.
-- External loopback VPN status is never assumed active from a preference flag.
-- GitHub Actions default builds are **unsigned** (`LocSign-vX.Y.Z-unsigned.ipa`).
-- On-device signing and self-refresh remain unverified until tested on real hardware.
+## Not Implemented
+- Live Apple SRP/GSA authentication and provisioning profile generation.
+- Local on-device code signing engine integration (AltSign / ARM64 library audit required).
+- Automated background refresh scheduling and local push expiration notifications.
+- `.usdz` 3D interactive model viewers (using high-quality 3D PNG renders for iPhone 11 RAM/performance safety).
+
+## Blocked by iOS Restrictions
+- Direct access to `lockdownd` and `installation_proxy` from a standard sandboxed iOS app without a verified pairing/loopback transport.
+- Deleting other installed apps programmatically inside the stock iOS sandbox.
+- Self-refreshing LocSign on-device (unverified on physical hardware).
+- Reading external loopback VPN active state without an explicit verified tunnel check.

@@ -5,6 +5,8 @@ import Foundation
 public final class AppEnvironment: ObservableObject {
     public let logger: DiagnosticLogging
     public let activityCenter: ActivityRecording
+    public let taskManager: TaskManagerService
+    public let storageManager: StorageManagerService
     public let keychain: KeychainStoring
     public let ipaProcessor: IPAProcessing
     public let accountService: AppleAccountProvider
@@ -19,6 +21,8 @@ public final class AppEnvironment: ObservableObject {
     public init(
         logger: DiagnosticLogging,
         activityCenter: ActivityRecording,
+        taskManager: TaskManagerService,
+        storageManager: StorageManagerService,
         keychain: KeychainStoring,
         ipaProcessor: IPAProcessing,
         accountService: AppleAccountProvider,
@@ -32,6 +36,8 @@ public final class AppEnvironment: ObservableObject {
     ) {
         self.logger = logger
         self.activityCenter = activityCenter
+        self.taskManager = taskManager
+        self.storageManager = storageManager
         self.keychain = keychain
         self.ipaProcessor = ipaProcessor
         self.accountService = accountService
@@ -47,6 +53,8 @@ public final class AppEnvironment: ObservableObject {
     public static func live() -> AppEnvironment {
         let logger = DiagnosticLogger()
         let activityCenter = ActivityCenterService()
+        let taskManager = TaskManagerService()
+        let storageManager = StorageManagerService()
         let keychain = KeychainStore()
         let ipaProcessor = IPAProcessor(logger: logger, activity: activityCenter)
         let accountService = AppleAccountService(keychain: keychain, logger: logger)
@@ -60,6 +68,8 @@ public final class AppEnvironment: ObservableObject {
         return AppEnvironment(
             logger: logger,
             activityCenter: activityCenter,
+            taskManager: taskManager,
+            storageManager: storageManager,
             keychain: keychain,
             ipaProcessor: ipaProcessor,
             accountService: accountService,

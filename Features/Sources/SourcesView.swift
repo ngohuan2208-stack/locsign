@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Tab 3 — Sources
-/// Manages AltStore-compatible HTTPS JSON source feeds with strict validation.
+/// Tab 3 — Sources (v0.2.0 Redesigned Repository & Catalog)
 public struct SourcesView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var sources: [AppSource] = []
     @State private var newSourceURL = ""
+    @State private var searchQuery = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -17,31 +17,40 @@ public struct SourcesView: View {
                 LocSignBackdrop()
 
                 ScrollView {
-                    VStack(spacing: LocSignTheme.standardSpacing) {
+                    VStack(spacing: 14) {
                         addSourceCard
 
                         if let errorMessage {
                             GlassCard {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundColor(LocSignTheme.statusError)
-                                    Text(errorMessage)
-                                        .font(.subheadline)
-                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(LocSignTheme.statusError)
+                                    Text(errorMessage).font(.caption).foregroundColor(LocSignTheme.textPrimary)
                                 }
                             }
                         }
 
-                        if sources.isEmpty {
-                            EmptyStateCard(
-                                systemImage: "tray",
-                                title: "No Sources Added",
-                                message: "Add an AltStore-compatible HTTPS JSON source URL above to browse app catalogs safely. LocSign never executes downloaded code while browsing.",
-                                badgeTitle: "HTTPS Required",
-                                badgeColor: LocSignTheme.statusSuccess
-                            )
+                        if filteredSources.isEmpty {
+                            GlassCard(padding: 20) {
+                                VStack(spacing: 10) {
+                                    LocSignAssets.Heroes.sourceCatalog
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 112, height: 112)
+                                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                        .accessibilityHidden(true)
+
+                                    Text("No Sources Added")
+                                        .font(.headline)
+                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    Text("Add an AltStore-compatible HTTPS JSON source URL to browse catalogs safely. LocSign never executes downloaded code while browsing.")
+                                        .font(.caption)
+                                        .foregroundColor(LocSignTheme.textSecondary)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
                         } else {
-                            ForEach(sources) { source in
+                            ForEach(filteredSources) { source in
                                 sourceCard(source)
                             }
                         }
@@ -50,46 +59,48 @@ public struct SourcesView: View {
                 }
             }
             .navigationTitle("Sources")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchQuery, prompt: "Search sources or apps")
             .task {
                 sources = await environment.sourceRepository.loadSources()
             }
         }
     }
 
+    private var filteredSources: [AppSource] {
+        guard !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else { return sources }
+        let q = searchQuery.lowercased()
+        return sources.filter {
+            $0.name.lowercased().contains(q) || $0.apps.contains(where: { $0.name.lowercased().contains(q) })
+        }
+    }
+
     private var addSourceCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Add AltStore-Compatible Source")
-                    .font(.headline)
+                Text("Add HTTPS JSON Source")
+                    .font(LocSignTypography.sectionHeader)
                     .foregroundColor(LocSignTheme.textPrimary)
+                HStack(spacing: 8) {
+                    TextField("https://example.com/apps.json", text: $newSourceURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .padding(10)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
 
-                TextField("https://example.com/apps.json", text: $newSourceURL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .padding(12)
-                    .background(Color.black.opacity(0.28))
-                    .cornerRadius(LocSignTheme.cornerRadiusMedium)
-                    .foregroundColor(LocSignTheme.textPrimary)
-
-                Button {
-                    Task { await addSource() }
-                } label: {
-                    HStack {
-                        if isLoading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: "plus.circle.fill")
-                        }
-                        Text("Add Source")
-                            .fontWeight(.semibold)
+                    Button {
+                        Task { await addSource() }
+                    } label: {
+                        if isLoading { ProgressView().tint(.white) }
+                        else { Image(systemName: "plus") }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .buttonStyle(.borderedProminent)
+                    .tint(LocSignTheme.accent)
+                    .disabled(isLoading || newSourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel("Add source")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(LocSignTheme.accent)
-                .disabled(isLoading || newSourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }
@@ -99,38 +110,23 @@ public struct SourcesView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(source.name)
-                            .font(.headline)
-                            .foregroundColor(LocSignTheme.textPrimary)
+                        Text(source.name).font(.headline).foregroundColor(LocSignTheme.textPrimary)
                         if let subtitle = source.subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundColor(LocSignTheme.textSecondary)
+                            Text(subtitle).font(.caption).foregroundColor(LocSignTheme.textSecondary)
                         }
                     }
                     Spacer()
                     StatusBadge(title: "\(source.apps.count) apps", color: LocSignTheme.accentSecondary)
                 }
-
                 if let updated = source.lastUpdated {
-                    Text("Updated \(updated.locSignShortDateTime)")
-                        .font(.caption2)
-                        .foregroundColor(LocSignTheme.textSecondary)
+                    Text("Updated \(updated.locSignShortDateTime)").font(.caption2).foregroundColor(LocSignTheme.textSecondary)
                 }
-
-                HStack(spacing: 12) {
-                    Button("Refresh") {
-                        Task { await refresh(source) }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(LocSignTheme.accentSecondary)
-
-                    Button("Remove", role: .destructive) {
-                        Task { await remove(source) }
-                    }
-                    .buttonStyle(.bordered)
+                HStack(spacing: 10) {
+                    Button("Refresh") { Task { await refresh(source) } }
+                        .buttonStyle(.bordered).tint(LocSignTheme.accentSecondary).font(.caption)
+                    Button("Remove", role: .destructive) { Task { await remove(source) } }
+                        .buttonStyle(.bordered).font(.caption)
                 }
-                .font(.caption.weight(.semibold))
             }
         }
     }
@@ -162,11 +158,7 @@ public struct SourcesView: View {
     }
 
     private func remove(_ source: AppSource) async {
-        do {
-            try await environment.sourceRepository.removeSource(id: source.id)
-            sources = await environment.sourceRepository.loadSources()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        try? await environment.sourceRepository.removeSource(id: source.id)
+        sources = await environment.sourceRepository.loadSources()
     }
 }

@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// Tab 1 — My Apps
-/// Only displays verified managed app records. Certificate and provisioning expirations
-/// are displayed separately and are never inferred or fabricated.
+/// Tab 1 — My Apps (v0.2.0 Redesigned Dashboard)
+/// Integrates Account Status, Free App Slots Gauge (with LocSign self-slot accounting),
+/// Search, Filter, Grid/List toggle, and quick navigation to Account, Certificates, Refresh & Activity.
 public struct MyAppsView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var managedApps: [ManagedApp] = []
+    @State private var searchText = ""
+    @State private var useGrid = false
     @State private var alertMessage: String?
 
     public init() {}
@@ -16,73 +18,78 @@ public struct MyAppsView: View {
                 LocSignBackdrop()
 
                 ScrollView {
-                    VStack(spacing: LocSignTheme.standardSpacing) {
-                        headerSummaryCard
+                    VStack(spacing: 14) {
+                        accountAndSlotDashboard
+                        quickActionsRow
 
-                        if managedApps.isEmpty {
-                            GlassCard(padding: 22) {
-                                VStack(spacing: 12) {
-                                    LocSignAssets.States.noApps
+                        if filteredApps.isEmpty {
+                            GlassCard(padding: 20) {
+                                VStack(spacing: 10) {
+                                    LocSignAssets.Heroes.appSlots
                                         .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 76, height: 76)
-                                        .foregroundColor(LocSignTheme.accentSecondary)
+                                        .scaledToFill()
+                                        .frame(width: 112, height: 112)
+                                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                                         .accessibilityHidden(true)
 
-                                    Text("No Managed Applications")
+                                    Text("No Tracked Applications")
                                         .font(.headline)
                                         .foregroundColor(LocSignTheme.textPrimary)
 
-                                    Text("LocSign only displays verified installed applications with real certificate and provisioning expiration dates. Use the Install tab to inspect IPA archives safely.")
-                                        .font(.subheadline)
+                                    Text("LocSign never displays fabricated apps or guessed expiration dates. Inspect an IPA in the Install tab or sign in via Account Center when configured.")
+                                        .font(.caption)
                                         .foregroundColor(LocSignTheme.textSecondary)
                                         .multilineTextAlignment(.center)
-
-                                    StatusBadge(title: "Verified Data Only", color: LocSignTheme.accentSecondary)
-                                        .padding(.top, 2)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
+                        } else if useGrid {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                ForEach(filteredApps) { app in
+                                    NavigationLink {
+                                        ApplicationDetailView(app: app)
+                                    } label: {
+                                        appCard(app)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         } else {
-                            ForEach(managedApps) { app in
-                                appRowCard(app)
+                            ForEach(filteredApps) { app in
+                                NavigationLink {
+                                    ApplicationDetailView(app: app)
+                                } label: {
+                                    appCard(app)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-
-                        Button {
-                            Task { await requestRefreshAll() }
-                        } label: {
-                            Label("Refresh All", systemImage: "arrow.clockwise")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(LocSignTheme.accent)
-                        .accessibilityHint("Attempts to refresh managed applications")
                     }
                     .padding(LocSignTheme.standardSpacing)
                 }
             }
             .navigationTitle("My Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Search apps or Bundle ID")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        useGrid.toggle()
+                    } label: {
+                        Image(systemName: useGrid ? "list.bullet" : "square.grid.2x2")
+                    }
+                    .accessibilityLabel(useGrid ? "Switch to list view" : "Switch to grid view")
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink {
                         ActivityCenterView()
                     } label: {
-                        LocSignAssets.Icons.activityHistory
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 22, height: 22)
-                            .foregroundColor(LocSignTheme.accent)
+                        Image(systemName: "clock.arrow.circlepath")
                     }
                     .accessibilityLabel("Activity Center")
                 }
             }
-            .alert("Refresh Unavailable", isPresented: Binding(
-                get: { alertMessage != nil },
-                set: { if !$0 { alertMessage = nil } }
-            )) {
+            .alert("Unavailable", isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(alertMessage ?? "")
@@ -90,73 +97,112 @@ public struct MyAppsView: View {
         }
     }
 
-    private var headerSummaryCard: some View {
-        GlassCard {
-            HStack(spacing: 14) {
-                LocSignAssets.logo
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("LocSign")
-                        .font(.headline)
-                        .foregroundColor(LocSignTheme.textPrimary)
-                    Text("Sign locally. Install freely.")
-                        .font(.subheadline)
-                        .foregroundColor(LocSignTheme.textSecondary)
-                }
-
-                Spacer()
-
-                StatusBadge(title: "\(managedApps.count) Apps", color: LocSignTheme.statusNeutral)
-            }
-        }
-    }
-
-    private func appRowCard(_ app: ManagedApp) -> some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name)
-                            .font(.headline)
-                            .foregroundColor(LocSignTheme.textPrimary)
-                        Text("\(app.bundleIdentifier) • v\(app.version)" + (app.buildNumber.map { " (\($0))" } ?? ""))
+    private var accountAndSlotDashboard: some View {
+        let summary = AppSlotCalculator.calculate(
+            account: nil,
+            apps: managedApps,
+            trackedAppIDCount: 0,
+            includeLocSignSelfSlot: true
+        )
+        return NavigationLink {
+            AppleAccountCenterView()
+        } label: {
+            GlassCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 14) {
+                        AppSlotGauge(used: summary.usedAppSlots, limit: summary.policy.maxActiveAppSlots, size: 74)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("FREE DEVELOPER POLICY")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundColor(LocSignTheme.accentSecondary)
+                                StatusBadge(title: "Local Track", color: LocSignTheme.statusNeutral)
+                            }
+                            Text(summary.availableAppSlots.map { "\($0) Available Slot(s)" } ?? "Unlimited")
+                                .font(.headline)
+                                .foregroundColor(LocSignTheme.textPrimary)
+                            Text("Includes LocSign self-slot • Tap for Account Center")
+                                .font(.caption2)
+                                .foregroundColor(LocSignTheme.textSecondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
                     }
+                    if let maxIDs = summary.policy.maxAppIDsPerWindow {
+                        UsageProgressBar(used: summary.trackedAppIDsUsed, limit: maxIDs, label: "App IDs tracked (7-day window)")
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var quickActionsRow: some View {
+        HStack(spacing: 10) {
+            NavigationLink {
+                CertificateManagerView()
+            } label: {
+                quickTile(icon: "checkmark.seal", title: "Certificates")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                RefreshCenterView()
+            } label: {
+                quickTile(icon: "arrow.clockwise", title: "Refresh")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                SigningDiagnosticsView()
+            } label: {
+                quickTile(icon: "stethoscope", title: "Diagnostics")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func quickTile(icon: String, title: String) -> some View {
+        GlassCard(padding: 12) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.headline)
+                    .foregroundColor(LocSignTheme.accentSecondary)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(LocSignTheme.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var filteredApps: [ManagedApp] {
+        guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return managedApps }
+        let q = searchText.lowercased()
+        return managedApps.filter { $0.name.lowercased().contains(q) || $0.bundleIdentifier.lowercased().contains(q) }
+    }
+
+    private func appCard(_ app: ManagedApp) -> some View {
+        GlassCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(app.name)
+                        .font(.headline)
+                        .foregroundColor(LocSignTheme.textPrimary)
+                        .lineLimit(1)
                     Spacer()
                     StatusBadge(title: app.signingStatus.displayName, color: color(for: app.signingStatus))
                 }
-
-                HStack {
-                    Text("Install: \(app.installationStatus.displayName)")
-                    Spacer()
-                    Text("Size: \(app.formattedFileSize())")
-                }
-                .font(.caption2)
-                .foregroundColor(LocSignTheme.textSecondary)
-
-                if let certExp = app.certificateExpirationDate {
-                    Text("Certificate expires: \(certExp.locSignShortDateTime)")
-                        .font(.caption)
-                        .foregroundColor(LocSignTheme.textSecondary)
-                } else {
-                    Text("Certificate expiration: Not verified")
-                        .font(.caption)
-                        .foregroundColor(LocSignTheme.textSecondary)
-                }
-
-                if let profileExp = app.provisioningExpirationDate {
-                    let remaining = Date.locSignFormattedRemaining(profileExp.timeIntervalSinceNow)
-                    Text("Profile expires: \(profileExp.locSignShortDateTime) (\(remaining))")
-                        .font(.caption)
-                        .foregroundColor(LocSignTheme.textSecondary)
-                } else {
-                    Text("Provisioning profile expiration: Not verified")
-                        .font(.caption)
+                Text("\(app.bundleIdentifier) • v\(app.version)")
+                    .font(.caption2)
+                    .foregroundColor(LocSignTheme.textSecondary)
+                    .lineLimit(1)
+                if let exp = app.provisioningExpirationDate {
+                    Text("Profile: \(Date.locSignFormattedRemaining(exp.timeIntervalSinceNow))")
+                        .font(.caption2)
                         .foregroundColor(LocSignTheme.textSecondary)
                 }
             }
@@ -170,24 +216,5 @@ public struct MyAppsView: View {
         case .expired, .invalidSignature, .signingFailed: return LocSignTheme.statusError
         case .notInstalled: return LocSignTheme.statusNeutral
         }
-    }
-
-    private func requestRefreshAll() async {
-        await environment.logger.log(
-            level: .info,
-            category: "MyApps",
-            message: "Refresh All requested; lifecycle engine requires verified signing/install integration."
-        )
-        await environment.activityCenter.record(
-            ActivityRecord(
-                taskType: .refreshStarted,
-                status: .warning,
-                summary: "Refresh All unavailable until signing & installation engine integration is completed."
-            )
-        )
-        alertMessage = LocSignError.notImplemented(
-            feature: "Application refresh",
-            plannedPhase: "Phase 5"
-        ).localizedDescription
     }
 }
