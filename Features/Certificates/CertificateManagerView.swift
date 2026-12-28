@@ -42,7 +42,7 @@ public struct CertificateManagerView: View {
                         EmptyStateCard(
                             systemImage: "seal",
                             title: "No Certificates Loaded",
-                            message: "LocSign never fabricates certificates or expiration dates. Import or authenticate to load real signing certificates once Phase 5 signing is enabled.",
+                            message: "LocSign never fabricates certificates or expiration dates. Real signing certificates appear here once developer portal certificate sync is integrated.",
                             badgeTitle: "0 Certificates",
                             badgeColor: LocSignTheme.statusNeutral
                         )

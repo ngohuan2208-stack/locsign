@@ -86,7 +86,14 @@ public struct AppleAccountCenterView: View {
                         .foregroundColor(LocSignTheme.textSecondary)
                     StatusBadge(
                         title: authState.displayTitle,
-                        color: authState == .signedOut ? LocSignTheme.statusNeutral : LocSignTheme.statusWarning
+                        color: {
+                            switch authState {
+                            case .signedIn: return LocSignTheme.statusSuccess
+                            case .signedOut: return LocSignTheme.statusNeutral
+                            case .awaitingTwoFactor, .authenticating: return LocSignTheme.statusWarning
+                            case .expired, .unavailable: return LocSignTheme.statusError
+                            }
+                        }()
                     )
                 }
                 Spacer()
@@ -128,63 +135,83 @@ public struct AppleAccountCenterView: View {
     private var signInCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Sign In")
-                    .font(LocSignTypography.sectionHeader)
-                    .foregroundColor(LocSignTheme.textPrimary)
-
-                Picker("Account Type", selection: $selectedTier) {
-                    Text("Free").tag(AppleAccountTier.freePersonal)
-                    Text("Paid").tag(AppleAccountTier.paidDeveloper)
-                }
-                .pickerStyle(.segmented)
-
-                TextField("Apple ID / Email", text: $email)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.emailAddress)
-                    .padding(12)
-                    .background(LocSignTheme.backgroundPrimary.opacity(0.65))
-                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
-
-                SecureField("Password (never logged or stored plaintext)", text: $password)
-                    .padding(12)
-                    .background(LocSignTheme.backgroundPrimary.opacity(0.65))
-                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
-
-                if let errorBanner {
-                    Text(errorBanner)
-                        .font(.caption)
-                        .foregroundColor(LocSignTheme.statusWarning)
-                }
-                if let statusBanner {
-                    Text(statusBanner)
-                        .font(.caption)
-                        .foregroundColor(LocSignTheme.accentSecondary)
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await attemptSignIn() }
-                    } label: {
-                        HStack {
-                            if isSubmitting { ProgressView().tint(.white) }
-                            Text("Sign In")
-                                .fontWeight(.semibold)
+                if case let .signedIn(accountEmail) = authState {
+                    HStack(spacing: 10) {
+                        LocSignPulseDot(isActive: true, size: 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Active Apple Account")
+                                .font(LocSignTypography.sectionHeader)
+                                .foregroundColor(LocSignTheme.textPrimary)
+                            Text(accountEmail)
+                                .font(.caption)
+                                .foregroundColor(LocSignTheme.accentSecondary)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        Spacer()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(LocSignTheme.accent)
-                    .disabled(isSubmitting || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
-
                     Button("Sign Out", role: .destructive) {
                         Task { await signOut() }
                     }
                     .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                } else {
+                    Text("Sign In")
+                        .font(LocSignTypography.sectionHeader)
+                        .foregroundColor(LocSignTheme.textPrimary)
+
+                    Picker("Account Type", selection: $selectedTier) {
+                        Text("Free").tag(AppleAccountTier.freePersonal)
+                        Text("Paid").tag(AppleAccountTier.paidDeveloper)
+                    }
+                    .pickerStyle(.segmented)
+
+                    TextField("Apple ID / Email", text: $email)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .padding(12)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                    SecureField("Password (never logged or stored plaintext)", text: $password)
+                        .padding(12)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                    if let errorBanner {
+                        Text(errorBanner)
+                            .font(.caption)
+                            .foregroundColor(LocSignTheme.statusWarning)
+                    }
+                    if let statusBanner {
+                        Text(statusBanner)
+                            .font(.caption)
+                            .foregroundColor(LocSignTheme.accentSecondary)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await attemptSignIn() }
+                        } label: {
+                            HStack {
+                                if isSubmitting { ProgressView().tint(.white) }
+                                Text("Sign In")
+                                    .fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(LocSignTheme.accent)
+                        .disabled(isSubmitting || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+
+                        Button("Sign Out", role: .destructive) {
+                            Task { await signOut() }
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
 
-                Text("LocSign never transmits your Apple ID, password, or OTP to unconfirmed endpoints. Full SRP/GSA authentication requires Phase 5 protocol integration.")
+                Text("LocSign uses your local GSA SRP-6a client with HTTPS Anisette v3 and encrypted Keychain storage.")
                     .font(.caption2)
                     .foregroundColor(LocSignTheme.textSecondary)
             }

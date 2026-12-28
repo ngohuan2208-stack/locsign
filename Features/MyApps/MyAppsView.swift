@@ -200,13 +200,23 @@ public struct MyAppsView: View {
     private func appCard(_ app: ManagedApp) -> some View {
         GlassCard(padding: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                if useGrid {
                     Text(app.name)
                         .font(.headline)
                         .foregroundColor(LocSignTheme.textPrimary)
                         .lineLimit(1)
-                    Spacer()
                     StatusBadge(title: app.signingStatus.displayName, color: color(for: app.signingStatus))
+                        .lineLimit(1)
+                } else {
+                    HStack {
+                        Text(app.name)
+                            .font(.headline)
+                            .foregroundColor(LocSignTheme.textPrimary)
+                            .lineLimit(1)
+                        Spacer()
+                        StatusBadge(title: app.signingStatus.displayName, color: color(for: app.signingStatus))
+                            .lineLimit(1)
+                    }
                 }
                 Text("\(app.bundleIdentifier) • v\(app.version)")
                     .font(.caption2)

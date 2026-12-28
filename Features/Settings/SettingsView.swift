@@ -40,6 +40,11 @@ public struct SettingsView: View {
                         } label: {
                             Label("Pairing Center", systemImage: "link.badge.plus")
                         }
+                        NavigationLink {
+                            AirLocInstallerView()
+                        } label: {
+                            Label("AirLoc Installer", systemImage: "arrow.down.app")
+                        }
                         Button(role: .destructive) {
                             Task {
                                 try? await environment.accountService.signOut()
