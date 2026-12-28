@@ -179,8 +179,122 @@ public struct LocSignEntranceModifier: ViewModifier {
     }
 }
 
+/// Subtle diagonal light shimmer overlay for premium hero cards and active status banners.
+public struct LocSignShimmerModifier: ViewModifier {
+    public let active: Bool
+    public let intensity: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = -1.2
+
+    public init(active: Bool = true, intensity: Double = 0.22) {
+        self.active = active
+        self.intensity = intensity
+    }
+
+    public func body(content: Content) -> some View {
+        content
+            .overlay {
+                if active && !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                Color.white.opacity(intensity),
+                                LocSignTheme.accentSecondary.opacity(intensity * 0.8),
+                                .clear
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: proxy.size.width * 0.55)
+                        .offset(x: proxy.size.width * phase)
+                        .blendMode(.plusLighter)
+                        .allowsHitTesting(false)
+                    }
+                    .clipped()
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: false)) {
+                            phase = 1.6
+                        }
+                    }
+                    .onDisappear {
+                        phase = -1.2
+                    }
+                }
+            }
+    }
+}
+
+/// Animated sequential 3-slot 3D image view that cross-fades cleanly between 0, 1, 2, and 3 lit slots.
+public struct LocSignSlotHeroView: View {
+    public let usedSlots: Int
+    public let isUnlimited: Bool
+    public let size: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var glowPulse = false
+
+    public init(usedSlots: Int, isUnlimited: Bool = false, size: CGFloat = 96) {
+        self.usedSlots = usedSlots
+        self.isUnlimited = isUnlimited
+        self.size = size
+    }
+
+    private var clampedCount: Int {
+        isUnlimited ? 3 : max(0, min(3, usedSlots))
+    }
+
+    private var glowColor: Color {
+        if isUnlimited { return LocSignTheme.statusSuccess }
+        switch clampedCount {
+        case 0: return LocSignTheme.textSecondary
+        case 1: return LocSignTheme.accentSecondary
+        case 2: return LocSignTheme.statusWarning
+        default: return LocSignTheme.statusError
+        }
+    }
+
+    public var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(glowColor.opacity(glowPulse ? 0.24 : 0.10))
+                .frame(width: size + 8, height: size + 8)
+                .blur(radius: 10)
+
+            LocSignAssets.Heroes.appSlots(usedCount: clampedCount)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(glowColor.opacity(0.45), lineWidth: 1.2)
+                )
+                .id(clampedCount)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: clampedCount)
+        }
+        .onAppear {
+            guard !reduceMotion, clampedCount > 0 else { return }
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                glowPulse = true
+            }
+        }
+        .onDisappear {
+            glowPulse = false
+        }
+        .accessibilityLabel(isUnlimited ? "Unlimited certificate slots" : "\(clampedCount) of 3 app slots used")
+    }
+}
+
 public extension View {
     func locSignEntrance(delay: Double = 0) -> some View {
         modifier(LocSignEntranceModifier(delay: delay))
     }
+
+    func locSignShimmer(active: Bool = true, intensity: Double = 0.22) -> some View {
+        modifier(LocSignShimmerModifier(active: active, intensity: intensity))
+    }
 }
+

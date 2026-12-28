@@ -25,6 +25,32 @@ public struct InstallView: View {
                     VStack(spacing: 14) {
                         importHeroCard
 
+                        NavigationLink {
+                            VynexInstallView()
+                        } label: {
+                            GlassCard(padding: 12) {
+                                HStack(spacing: 12) {
+                                    LocSignAssets.Heroes.sourceCatalog
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 44, height: 44)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Install Latest VYNEX")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundColor(LocSignTheme.textPrimary)
+                                        Text("Fetch latest release from ngohuan2208-stack/VYNEX")
+                                            .font(.caption2)
+                                            .foregroundColor(LocSignTheme.textSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.down.circle.fill")
+                                        .foregroundColor(LocSignTheme.accentSecondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+
                         if let report = latestReport {
                             NavigationLink {
                                 IPAInspectorView(report: report)

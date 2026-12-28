@@ -9,10 +9,12 @@ import UIKit
 public struct AirLocInstallerView: View {
     @EnvironmentObject private var environment: AppEnvironment
 
+    @StateObject private var pairingHost = RemotePairingHostService()
     @State private var authState: AuthenticationState = .signedOut
     @State private var pairingStatus: PairingStatus = .unconfigured
     @State private var vpnStatus: LocalVPNStatus?
     @State private var managedApps: [ManagedApp] = []
+    @State private var hasCustomCert = false
     @State private var developerPairCode = ""
     @State private var pairFeedback: String?
 
@@ -147,33 +149,50 @@ public struct AirLocInstallerView: View {
 
                 if osMode.isAutoPairingEligible {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Settings → Privacy & Security → Developer Mode → select the AirLoc host, then enter the 6-digit code displayed by AirLoc.")
+                        Text("Settings → Privacy & Security → Developer Mode → select the AirLoc host. Note: full TLV8/SRP pairing reply requires a RemotePairing responder library.")
                             .font(.caption2)
                             .foregroundColor(LocSignTheme.textPrimary)
 
-                        HStack(spacing: 8) {
-                            LocSignPulseDot(isActive: false, size: 7)
-                            Text("RemotePairing host (_remotepairing._tcp) not yet integrated — no fake 6-digit PIN is generated.")
+                        HStack(alignment: .top, spacing: 8) {
+                            LocSignPulseDot(isActive: pairingHost.state.isAdvertising, size: 7)
+                            Text(pairingHost.state.detailText)
                                 .font(.caption2)
-                                .foregroundColor(LocSignTheme.statusWarning)
+                                .foregroundColor(pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning)
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(LocSignTheme.backgroundPrimary.opacity(0.65))
                         .cornerRadius(LocSignTheme.cornerRadiusSmall)
 
-                        Button {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
+                        HStack(spacing: 8) {
+                            Button {
+                                if pairingHost.state.isAdvertising {
+                                    pairingHost.stopAdvertising()
+                                } else {
+                                    pairingHost.startAdvertising(serviceName: "AirLoc Host")
+                                }
+                            } label: {
+                                Label(pairingHost.state.isAdvertising ? "Stop Host" : "Start Host", systemImage: pairingHost.state.isAdvertising ? "stop.circle.fill" : "antenna.radiowaves.left.and.right")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
                             }
-                        } label: {
-                            Label("Open iOS Settings", systemImage: "gearshape.fill")
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                            .buttonStyle(.borderedProminent)
+                            .tint(pairingHost.state.isAdvertising ? LocSignTheme.statusError : LocSignTheme.accent)
+
+                            Button {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                Label("Settings", systemImage: "gearshape.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(LocSignTheme.accentSecondary)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(LocSignTheme.accentSecondary)
                     }
                 } else {
                     NavigationLink {
@@ -201,21 +220,25 @@ public struct AirLocInstallerView: View {
         return GlassCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    AppSlotGauge(used: summary.usedAppSlots, limit: summary.policy.maxActiveAppSlots, size: 68)
+                    LocSignSlotHeroView(
+                        usedSlots: summary.usedAppSlots,
+                        isUnlimited: hasCustomCert,
+                        size: 76
+                    )
                     VStack(alignment: .leading, spacing: 4) {
                         Text("3. Apple ID App Slots")
                             .font(LocSignTypography.sectionHeader)
                             .foregroundColor(LocSignTheme.textPrimary)
-                        Text(summary.availableAppSlots.map { "\($0) slot(s) remaining (local estimate)" } ?? "Unlimited")
+                        Text(hasCustomCert ? "Unlimited (Custom / Paid Cert)" : (summary.availableAppSlots.map { "\($0) slot(s) remaining (local estimate)" } ?? "Unlimited"))
                             .font(.caption)
-                            .foregroundColor(LocSignTheme.accentSecondary)
+                            .foregroundColor(hasCustomCert ? LocSignTheme.statusSuccess : LocSignTheme.accentSecondary)
                         Text("Includes LocSign self-slot. Live Apple Developer Portal query is not yet integrated.")
                             .font(.caption2)
                             .foregroundColor(LocSignTheme.textSecondary)
                     }
                     Spacer()
                 }
-                if let maxIDs = summary.policy.maxAppIDsPerWindow {
+                if !hasCustomCert, let maxIDs = summary.policy.maxAppIDsPerWindow {
                     UsageProgressBar(used: summary.trackedAppIDsUsed, limit: maxIDs, label: "App IDs tracked (7-day window)")
                 }
             }
@@ -306,6 +329,11 @@ public struct AirLocInstallerView: View {
         pairingStatus = await environment.pairingService.currentPairingStatus()
         vpnStatus = environment.vpnMonitor.currentStatus()
         managedApps = await environment.appRepository.loadApps()
+        if let prov = environment.provisioningService as? ProvisioningService {
+            hasCustomCert = await prov.hasCustomNonFreeCertificate()
+        } else {
+            hasCustomCert = false
+        }
     }
 
     private func submitDeveloperPairCode() {

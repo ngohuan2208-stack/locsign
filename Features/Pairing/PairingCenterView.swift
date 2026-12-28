@@ -11,6 +11,7 @@ public struct PairingCenterView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var l10n: LocalizationManager
 
+    @StateObject private var pairingHost = RemotePairingHostService()
     @State private var status: PairingStatus = .unconfigured
     @State private var summary: PairingRecordSummary?
     @State private var isShowingImporter = false
@@ -76,29 +77,41 @@ public struct PairingCenterView: View {
                     }
 
                     if osMode.isAutoPairingEligible {
-                        // iOS 27+: Start Pairing button + guided Settings instructions (NO default Import button)
+                        // iOS 27+: Start/Stop real Bonjour _remotepairing._tcp host + guided Settings instructions
                         Button {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                showStartPairingGuide = true
+                                if pairingHost.state.isAdvertising {
+                                    pairingHost.stopAdvertising()
+                                } else {
+                                    showStartPairingGuide = true
+                                    pairingHost.startAdvertising(serviceName: "LocSign Host")
+                                }
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "link.circle.fill")
-                                Text(l10n.t("pairing.start_button"))
+                                Image(systemName: pairingHost.state.isAdvertising ? "stop.circle.fill" : "link.circle.fill")
+                                Text(pairingHost.state.isAdvertising ? "Stop RemotePairing Host" : l10n.t("pairing.start_button"))
                                     .fontWeight(.semibold)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(LocSignTheme.accent)
+                        .tint(pairingHost.state.isAdvertising ? LocSignTheme.statusError : LocSignTheme.accent)
 
-                        if showStartPairingGuide {
+                        if showStartPairingGuide || pairingHost.state != .stopped {
                             GlassCard {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    Text(l10n.t("pairing.guide_title"))
-                                        .font(LocSignTypography.sectionHeader)
-                                        .foregroundColor(LocSignTheme.textPrimary)
+                                    HStack {
+                                        Text(l10n.t("pairing.guide_title"))
+                                            .font(LocSignTypography.sectionHeader)
+                                            .foregroundColor(LocSignTheme.textPrimary)
+                                        Spacer()
+                                        StatusBadge(
+                                            title: pairingHost.state.statusBadge,
+                                            color: pairingHost.state.isAdvertising ? LocSignTheme.statusSuccess : LocSignTheme.statusWarning
+                                        )
+                                    }
                                     Text(l10n.t("pairing.guide_step1")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
                                     Text(l10n.t("pairing.guide_step2")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
                                     Text(l10n.t("pairing.guide_step3")).font(.caption).foregroundColor(LocSignTheme.textSecondary)
@@ -116,11 +129,18 @@ public struct PairingCenterView: View {
                                     .buttonStyle(.bordered)
                                     .tint(LocSignTheme.accentSecondary)
 
-                                    HStack(spacing: 8) {
-                                        LocSignPulseDot(isActive: false, size: 7)
-                                        Text("RemotePairing host (_remotepairing._tcp) is not yet integrated — no fake 6-digit code is shown.")
-                                            .font(.caption2)
-                                            .foregroundColor(LocSignTheme.statusWarning)
+                                    HStack(alignment: .top, spacing: 8) {
+                                        LocSignPulseDot(isActive: pairingHost.state.isAdvertising, size: 7)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(pairingHost.state.detailText)
+                                                .font(.caption2)
+                                                .foregroundColor(pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning)
+                                            if pairingHost.incomingConnectionCount > 0 {
+                                                Text("Incoming Settings probes: \(pairingHost.incomingConnectionCount)")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundColor(LocSignTheme.statusSuccess)
+                                            }
+                                        }
                                     }
                                     .padding(10)
                                     .frame(maxWidth: .infinity, alignment: .leading)

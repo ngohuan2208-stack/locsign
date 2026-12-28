@@ -9,6 +9,7 @@ public struct MyAppsView: View {
     @EnvironmentObject private var l10n: LocalizationManager
     @State private var managedApps: [ManagedApp] = []
     @State private var authState: AuthenticationState = .signedOut
+    @State private var hasCustomCert = false
     @State private var searchText = ""
     @State private var useGrid = false
     @State private var alertMessage: String?
@@ -92,6 +93,11 @@ public struct MyAppsView: View {
     private func reload() async {
         managedApps = await environment.appRepository.loadApps()
         authState = await environment.accountService.currentAuthenticationState()
+        if let prov = environment.provisioningService as? ProvisioningService {
+            hasCustomCert = await prov.hasCustomNonFreeCertificate()
+        } else {
+            hasCustomCert = false
+        }
     }
 
     private var selfAppRecord: ManagedApp {
@@ -136,13 +142,20 @@ public struct MyAppsView: View {
             GlassCard {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 14) {
-                        AppSlotGauge(used: summary.usedAppSlots, limit: summary.policy.maxActiveAppSlots, size: 74)
+                        LocSignSlotHeroView(
+                            usedSlots: summary.usedAppSlots,
+                            isUnlimited: hasCustomCert,
+                            size: 80
+                        )
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
-                                Text(l10n.t("myapps.policy_free"))
+                                Text(hasCustomCert ? "CUSTOM / PAID CERT" : l10n.t("myapps.policy_free"))
                                     .font(.caption2.weight(.bold))
-                                    .foregroundColor(LocSignTheme.accentSecondary)
-                                StatusBadge(title: l10n.t("myapps.local_track"), color: LocSignTheme.statusNeutral)
+                                    .foregroundColor(hasCustomCert ? LocSignTheme.statusSuccess : LocSignTheme.accentSecondary)
+                                StatusBadge(
+                                    title: hasCustomCert ? "UNLIMITED" : "\(summary.usedAppSlots)/3 SLOTS",
+                                    color: hasCustomCert ? LocSignTheme.statusSuccess : (summary.usedAppSlots >= 3 ? LocSignTheme.statusError : LocSignTheme.accentSecondary)
+                                )
                             }
                             if case let .signedIn(email) = authState {
                                 HStack(spacing: 5) {
@@ -157,7 +170,7 @@ public struct MyAppsView: View {
                                     .font(.caption.weight(.medium))
                                     .foregroundColor(LocSignTheme.textSecondary)
                             }
-                            Text(summary.availableAppSlots.map { "\($0) Available Slot(s)" } ?? "Unlimited")
+                            Text(hasCustomCert ? "No 3-app slot limit" : (summary.availableAppSlots.map { "\($0) Available Slot(s)" } ?? "Unlimited"))
                                 .font(.headline)
                                 .foregroundColor(LocSignTheme.textPrimary)
                             Text(l10n.t("myapps.self_slot_note"))
@@ -169,17 +182,18 @@ public struct MyAppsView: View {
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
                     }
-                    if let maxIDs = summary.policy.maxAppIDsPerWindow {
+                    if !hasCustomCert, let maxIDs = summary.policy.maxAppIDsPerWindow {
                         UsageProgressBar(used: summary.trackedAppIDsUsed, limit: maxIDs, label: "App IDs tracked (7-day window)")
                     }
                 }
             }
+            .locSignShimmer(active: true, intensity: 0.14)
         }
         .buttonStyle(.plain)
     }
 
     private var quickActionsRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             NavigationLink {
                 PairingCenterView()
             } label: {
@@ -198,6 +212,13 @@ public struct MyAppsView: View {
                 CertificateManagerView()
             } label: {
                 quickTile(icon: "checkmark.seal", title: l10n.t("myapps.quick_certs"))
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                VynexInstallView()
+            } label: {
+                quickTile(icon: "arrow.down.app.fill", title: "VYNEX")
             }
             .buttonStyle(.plain)
         }

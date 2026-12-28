@@ -11,7 +11,10 @@ public enum LocSignAssets {
     public enum Heroes {
         public static let brandCube = Image("HeroBrandCube")
         public static let accountAuth = Image("HeroAccountAuth")
+        public static let appSlots0 = Image("HeroAppSlots0")
         public static let appSlots = Image("HeroAppSlots")
+        public static let appSlots2 = Image("HeroAppSlots2")
+        public static let appSlots3 = Image("HeroAppSlots3")
         public static let ipaPackage = Image("HeroIPAPackage")
         public static let securityShield = Image("HeroSecurityShield")
         public static let sourceCatalog = Image("HeroSourceCatalog")
@@ -20,6 +23,16 @@ public enum LocSignAssets {
         public static let reinstallBootstrap = Image("HeroReinstallBootstrap")
         public static let anisetteNode = Image("HeroAnisetteNode")
         public static let certManager = Image("HeroCertManager")
+
+        /// Returns the sequential 3D slot illustration matching the exact count of used slots (0...3).
+        public static func appSlots(usedCount: Int) -> Image {
+            switch max(0, min(3, usedCount)) {
+            case 0: return appSlots0
+            case 1: return appSlots
+            case 2: return appSlots2
+            default: return appSlots3
+            }
+        }
     }
 
     // Legacy feature icons (from v0.1.0)
