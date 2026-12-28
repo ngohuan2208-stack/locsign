@@ -1,13 +1,13 @@
-# GitHub Actions Workflows
+# GitHub Actions Workflow
 
-LocSign ships five workflows under `.github/workflows/`:
+LocSign uses **a single unified workflow**: `.github/workflows/locsign.yml` (`LocSign CI/CD`).
 
-| Workflow | Purpose | Runner |
-| --- | --- | --- |
-| `build.yml` | Generates Xcode project via XcodeGen, builds unsigned generic iOS app, packages & validates `LocSign-unsigned.ipa`, uploads artifact. | `macos-15` |
-| `test.yml` | Runs `LocSignTests` (`XCTest`) on an available iOS Simulator. | `macos-15` |
-| `validate.yml` | Validates `project.yml`, `Info.plist`, required assets/docs, JSON syntax, and scans for accidentally committed secrets or signing files. | `ubuntu-latest` |
-| `release.yml` | Runs `test.yml` and `build.yml`, verifies SHA-256 checksum, and publishes a prerelease GitHub Release with `LocSign-unsigned.ipa`. | `ubuntu-latest` + reusable macOS workflows |
-| `cleanup.yml` | Weekly scheduled deletion of expired workflow artifacts older than 14 days. Never touches source files or release assets. | `ubuntu-latest` |
+## Triggers & Behavior
 
-> **Note:** Simulator tests verify unit logic and service contracts only. Physical-device capabilities (signing, provisioning, installation, self-refresh) must be verified on real hardware.
+| Trigger | What runs |
+| --- | --- |
+| Push / PR to `main` | Validates config/assets/secrets → generates Xcode project → builds `LocSign-unsigned.ipa`, `LocSign-unsigned.zip`, `SHA256SUMS.txt`, `BUILD_INFO.txt` → uploads artifact. |
+| Push tag `v*` (e.g. `v0.1.0`) | Validates tag matches `MARKETING_VERSION` & release doesn't already exist → builds → packages versioned assets → uploads artifact **and publishes GitHub Release** automatically. |
+| Manual (`workflow_dispatch`) | Optional `run_tests` toggle (default `false` for fast builds) and optional `release_tag` input. |
+
+> **Note:** All default CI builds are **unsigned**. Sign with SideStore, AltStore, or Xcode before installing on iOS.

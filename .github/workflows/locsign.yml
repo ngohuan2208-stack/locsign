@@ -1,0 +1,224 @@
+name: LocSign CI/CD
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: "Run XCTest on iOS Simulator (slower)"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Optional tag to publish release (e.g. v0.1.0)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: locsign-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  locsign:
+    name: Build, Test & Release
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine mode & validate config
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, plistlib, pathlib, re, xml.etree.ElementTree as ET
+          with open("Resources/Info.plist", "rb") as f:
+              plist = plistlib.load(f)
+          assert plist["NSAppTransportSecurity"]["NSAllowsArbitraryLoads"] is False
+          for p in pathlib.Path("Resources").rglob("*.json"):
+              json.loads(p.read_text(encoding="utf-8"))
+          for p in pathlib.Path("Resources").rglob("*.svg"):
+              ET.fromstring(p.read_text(encoding="utf-8"))
+          proj = pathlib.Path("project.yml").read_text(encoding="utf-8")
+          assert "com.wstudio.locsign" in proj
+          assert 'IPHONEOS_DEPLOYMENT_TARGET: "16.0"' in proj
+          print("Config, plist, JSON, and SVG validation passed.")
+          PY
+
+          # Secret / forbidden file check
+          FORBIDDEN=$(git ls-files | grep -E '\.(p12|mobileprovision|key|pem|mobiledevicepairing|keystore)$' || true)
+          if [ -n "${FORBIDDEN}" ]; then
+            echo "ERROR: Forbidden signing files tracked in git: ${FORBIDDEN}"
+            exit 1
+          fi
+
+          TAG=""
+          IS_RELEASE="false"
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+            IS_RELEASE="true"
+          elif [ "${REF_TYPE}" = "tag" ] && [[ "${REF_NAME}" == v* ]]; then
+            TAG="${REF_NAME}"
+            IS_RELEASE="true"
+          fi
+
+          if [ "${IS_RELEASE}" = "true" ]; then
+            python3 - <<PY
+          import re, sys
+          tag = "${TAG}"
+          if not re.match(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$", tag):
+              sys.exit(f"Invalid semantic version tag: {tag}")
+          proj = open("project.yml", encoding="utf-8").read()
+          m = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', proj)
+          expected = f"v{m.group(1)}" if m else ""
+          if tag != expected:
+              sys.exit(f"Tag {tag} does not match MARKETING_VERSION ({expected})")
+          PY
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              echo "ERROR: Release ${TAG} already exists. Refusing to overwrite."
+              exit 1
+            fi
+          fi
+
+          echo "is_release=${IS_RELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install XcodeGen & generate project
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate --spec project.yml
+
+      - name: Run XCTest on iOS Simulator (optional)
+        if: ${{ inputs.run_tests == true }}
+        run: |
+          set -euo pipefail
+          SIM_ID=$(xcrun simctl list devices available iOS -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for _, devices in sorted(data.get('devices', {}).items(), reverse=True):
+              for d in devices:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      print(d['udid'])
+                      sys.exit(0)
+          sys.exit(1)
+          ")
+          xcodebuild test \
+            -project LocSign.xcodeproj \
+            -scheme LocSign \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -quiet
+
+      - name: Build unsigned iOS app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project LocSign.xcodeproj \
+            -scheme LocSign \
+            -configuration Unsigned \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            -quiet \
+            build
+
+      - name: Package IPA, ZIP, checksums & metadata
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_RELEASE: ${{ steps.meta.outputs.is_release }}
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
+          LABEL="${TAG:-unsigned}"
+          IPA_NAME="LocSign-${LABEL}-unsigned.ipa"
+          ZIP_NAME="LocSign-${LABEL}-unsigned.zip"
+          if [ "${IS_RELEASE}" != "true" ]; then
+            IPA_NAME="LocSign-unsigned.ipa"
+            ZIP_NAME="LocSign-unsigned.zip"
+          fi
+
+          rm -rf build/stage build/out
+          mkdir -p build/stage/Payload build/out
+          cp -R "${APP_PATH}" build/stage/Payload/LocSign.app
+          (cd build/stage && zip -rq -y ../out/${IPA_NAME} Payload)
+          cp "build/out/${IPA_NAME}" "build/out/${ZIP_NAME}"
+
+          PLIST_TMP=$(mktemp)
+          trap 'rm -f "${PLIST_TMP}"' EXIT
+          unzip -p "build/out/${IPA_NAME}" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
+          test "${BUNDLE_ID}" = "com.wstudio.locsign"
+          test "${MIN_OS}" = "16.0"
+
+          (cd build/out && shasum -a 256 "${IPA_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
+          cat > build/out/BUILD_INFO.txt <<EOF
+          Project: LocSign
+          Bundle ID: ${BUNDLE_ID}
+          Minimum iOS: ${MIN_OS}
+          Configuration: Unsigned (sign with SideStore/Xcode before installing)
+          Commit: ${GITHUB_SHA}
+          Ref: ${GITHUB_REF_NAME}
+          Date (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          EOF
+
+          if [ "${IS_RELEASE}" = "true" ]; then
+            cat > build/out/RELEASE_NOTES.md <<EOF
+          # LocSign ${TAG}
+
+          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
+
+          - Complete Light/Dark vector Asset System (\`Assets.xcassets\`)
+          - Pure-Swift IPA Inspector (ZIP Slip / bomb checks, \`Info.plist\`, SHA-256)
+          - Advanced App Management, Certificate Manager, Activity Center, Device & Release Info
+          - Verify with: \`shasum -a 256 -c SHA256SUMS.txt\`
+          EOF
+          fi
+
+          ls -lh build/out
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocSign-unsigned-ipa
+          path: build/out/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: ${{ steps.meta.outputs.is_release == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "${TAG}" build/out/* \
+            --title "LocSign ${TAG}" \
+            --notes-file build/out/RELEASE_NOTES.md
+          gh release view "${TAG}" --json assets --jq '.assets[].name'
