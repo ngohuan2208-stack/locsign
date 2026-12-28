@@ -158,7 +158,7 @@ public final class IDevicePairingHostBridge: @unchecked Sendable {
                     return
                 }
                 let data = Data(bytes: outBytes, count: outLen)
-                idevice_data_free(outBytes, outLen)
+                idevice_data_free(outBytes, UInt(outLen))
 
                 continuation.resume(
                     returning: NativePairingResult(

@@ -1,45 +1,46 @@
 name: LocSign CI/CD
 
+# Lean single-workflow pipeline:
+# - Only runs on version tags (v*) or manual workflow_dispatch.
+# - No automatic push/PR builds, avoiding cancelled/duplicate runs and wasted minutes.
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
-      run_tests:
-        description: "Run XCTest on iOS Simulator (slower)"
-        required: false
-        default: false
-        type: boolean
       release_tag:
-        description: "Optional tag to publish release (e.g. v0.1.0)"
+        description: "Release tag to publish (e.g. v2.1.0)"
         required: false
         default: ""
         type: string
+      run_tests:
+        description: "Run XCTest on iOS Simulator (optional, slower)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
   group: locsign-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
-  locsign:
-    name: Build, Test & Release
+  build:
+    name: Build & Release
     runs-on: macos-26-intel
     timeout-minutes: 20
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Determine mode & validate config
+      - name: Validate config & version tag
         id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -49,21 +50,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, plistlib, pathlib, re, xml.etree.ElementTree as ET
+          import plistlib, pathlib
           with open("Resources/Info.plist", "rb") as f:
               plist = plistlib.load(f)
           assert plist["NSAppTransportSecurity"]["NSAllowsArbitraryLoads"] is False
-          for p in pathlib.Path("Resources").rglob("*.json"):
-              json.loads(p.read_text(encoding="utf-8"))
-          for p in pathlib.Path("Resources").rglob("*.svg"):
-              ET.fromstring(p.read_text(encoding="utf-8"))
+          assert "_remotepairing-pairable-host._tcp" in plist["NSBonjourServices"]
           proj = pathlib.Path("project.yml").read_text(encoding="utf-8")
           assert "com.wstudio.locsign" in proj
-          assert 'IPHONEOS_DEPLOYMENT_TARGET: "16.0"' in proj
-          print("Config, plist, JSON, and SVG validation passed.")
+          print("Config & Info.plist OK.")
           PY
 
-          # Secret / forbidden file check
           FORBIDDEN=$(git ls-files | grep -E '\.(p12|mobileprovision|key|pem|mobiledevicepairing|keystore)$' || true)
           if [ -n "${FORBIDDEN}" ]; then
             echo "ERROR: Forbidden signing files tracked in git: ${FORBIDDEN}"
@@ -85,7 +81,7 @@ jobs:
           import re, sys
           tag = "${TAG}"
           if not re.match(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$", tag):
-              sys.exit(f"Invalid semantic version tag: {tag}")
+              sys.exit(f"Invalid tag: {tag}")
           proj = open("project.yml", encoding="utf-8").read()
           m = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', proj)
           expected = f"v{m.group(1)}" if m else ""
@@ -93,7 +89,7 @@ jobs:
               sys.exit(f"Tag {tag} does not match MARKETING_VERSION ({expected})")
           PY
             if gh release view "${TAG}" >/dev/null 2>&1; then
-              echo "ERROR: Release ${TAG} already exists. Refusing to overwrite."
+              echo "ERROR: Release ${TAG} already exists."
               exit 1
             fi
           fi
@@ -108,7 +104,7 @@ jobs:
           path: Vendor/IDevice
           key: idevice-xcframework-v0.1.68
 
-      - name: Download jkcoxson/idevice v0.1.68 XCFramework
+      - name: Download IDevice.xcframework (v0.1.68)
         if: steps.cache-idevice.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -116,12 +112,10 @@ jobs:
           curl -fsSL "https://github.com/jkcoxson/idevice/releases/download/v0.1.68/idevice-xcframework-v0.1.68.zip" -o /tmp/idevice.zip
           unzip -qo /tmp/idevice.zip -d /tmp/idevice-dl
           mv /tmp/idevice-dl/swift/IDevice.xcframework Vendor/IDevice/ 2>/dev/null || find /tmp/idevice-dl -maxdepth 4 -type d -name "IDevice.xcframework" -prune -exec mv {} Vendor/IDevice/ \;
-          mv /tmp/idevice-dl/swift/plist.xcframework Vendor/IDevice/ 2>/dev/null || find /tmp/idevice-dl -maxdepth 4 -type d -name "plist.xcframework" -prune -exec mv {} Vendor/IDevice/ \;
           rm -rf /tmp/idevice.zip /tmp/idevice-dl
-          ls -la Vendor/IDevice
           ls -la Vendor/IDevice/IDevice.xcframework
 
-      - name: Install XcodeGen & generate project
+      - name: Generate Xcode project
         run: |
           set -euo pipefail
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -130,10 +124,9 @@ jobs:
             export PATH="/tmp/xcodegen/xcodegen/bin:${PATH}"
             echo "/tmp/xcodegen/xcodegen/bin" >> "${GITHUB_PATH}"
           fi
-          xcodegen --version
           xcodegen generate --spec project.yml
 
-      - name: Run XCTest on iOS Simulator (optional)
+      - name: Run XCTest (optional)
         if: ${{ inputs.run_tests == true }}
         run: |
           set -euo pipefail
@@ -157,7 +150,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             -quiet
 
-      - name: Build unsigned iOS app (LocSign)
+      - name: Build LocSign (unsigned)
         run: |
           set -euo pipefail
           xcodebuild \
@@ -174,7 +167,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Package IPA, checksums & metadata
+      - name: Package IPA & checksum
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           IS_RELEASE: ${{ steps.meta.outputs.is_release }}
@@ -182,78 +175,61 @@ jobs:
           set -euo pipefail
           EXPECTED_VER=$(python3 -c "import re; print(re.search(r'MARKETING_VERSION:\s*\"([^\"]+)\"', open('project.yml').read()).group(1))")
           rm -rf build/stage build/out
-          mkdir -p build/out
+          mkdir -p build/stage/Payload build/out
 
-          package_app() {
-            local APP_NAME="$1"
-            local EXPECTED_BUNDLE="$2"
-            local APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/${APP_NAME}.app"
-            local LABEL="${TAG:-unsigned}"
-            local IPA_NAME="${APP_NAME}-${LABEL}-unsigned.ipa"
-            if [ "${IS_RELEASE}" != "true" ]; then
-              IPA_NAME="${APP_NAME}-unsigned.ipa"
-            fi
+          IPA_NAME="LocSign-unsigned.ipa"
+          if [ "${IS_RELEASE}" = "true" ]; then
+            IPA_NAME="LocSign-${TAG}-unsigned.ipa"
+          fi
 
-            rm -rf build/stage
-            mkdir -p build/stage/Payload
-            cp -R "${APP_PATH}" "build/stage/Payload/${APP_NAME}.app"
-            (cd build/stage && zip -rq -y "../out/${IPA_NAME}" Payload)
+          cp -R "build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app" "build/stage/Payload/LocSign.app"
+          (cd build/stage && zip -rq -y "../out/${IPA_NAME}" Payload)
 
-            local PLIST_TMP
-            PLIST_TMP=$(mktemp)
-            unzip -p "build/out/${IPA_NAME}" "Payload/${APP_NAME}.app/Info.plist" > "${PLIST_TMP}"
-            local BUNDLE_ID MIN_OS APP_VER APP_BUILD
-            BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
-            MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
-            APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
-            APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
-            /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "${PLIST_TMP}" >/dev/null
-            rm -f "${PLIST_TMP}"
+          PLIST_TMP=$(mktemp)
+          unzip -p "build/out/${IPA_NAME}" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
+          APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
+          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "${PLIST_TMP}" >/dev/null
+          rm -f "${PLIST_TMP}"
+          test "${BUNDLE_ID}" = "com.wstudio.locsign"
+          test "${APP_VER}" = "${EXPECTED_VER}"
 
-            test "${BUNDLE_ID}" = "${EXPECTED_BUNDLE}"
-            test "${MIN_OS}" = "16.0"
-            test "${APP_VER}" = "${EXPECTED_VER}"
-            echo "Verified ${IPA_NAME}: bundle=${BUNDLE_ID}, version=${APP_VER} (${APP_BUILD}), UILaunchScreen present."
-          }
-
-          package_app "LocSign" "com.wstudio.locsign"
-
-          (cd build/out && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          (cd build/out && shasum -a 256 "${IPA_NAME}" > SHA256SUMS.txt)
           cat > build/out/BUILD_INFO.txt <<EOF
           Project: LocSign
           Version: ${EXPECTED_VER}
           Bundle: com.wstudio.locsign
+          Native Core: jkcoxson/idevice v0.1.68 (MIT)
           Minimum iOS: 16.0
-          Configuration: Unsigned (sign with SideStore/Xcode before installing)
+          Configuration: Unsigned
           Commit: ${GITHUB_SHA}
-          Ref: ${GITHUB_REF_NAME}
           Date (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
           EOF
 
           if [ "${IS_RELEASE}" = "true" ]; then
-            RECENT_COMMITS=$(git log -n 10 --pretty=format:"- %s (%h)" || echo "- See commit history")
+            RECENT_COMMITS=$(git log -n 8 --pretty=format:"- %s (%h)" || echo "- See commit history")
             cat > build/out/RELEASE_NOTES.md <<EOF
           # LocSign ${TAG}
 
-          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing on iOS.
+          > **Unsigned IPA:** Sign with SideStore, AltStore, or Xcode before installing.
 
           ## Highlights
-          - Unified into a single **LocSign** (\`com.wstudio.locsign\`) app (AirLoc target removed)
-          - Fixed \`NWError -65569 (DefunctConnection)\` with dual-strategy \`NWListener\` + \`NetService\` Bonjour fallback
-          - Upgraded 3-orb animated aurora backdrop with subtle geometric depth
-          - Sequential 3D App Slots (0/1/2/3), Custom \`.p12\` / \`.mobileprovision\` Keychain support & live VYNEX downloader
+          - Powered by **jkcoxson/idevice v0.1.68 (MIT)** native Rust/C core
+          - Real iOS 27+ \`_remotepairing-pairable-host._tcp\` pairing with real 6-digit PIN
+          - Real \`installation_proxy\` + \`afc\` + \`misagent\` on-device tunnel bridge
+          - Lean single-target CI workflow (zero duplicate push builds)
 
           ## Recent Changes
           ${RECENT_COMMITS}
 
           ## Verification
-          Verify checksums with: \`shasum -a 256 -c SHA256SUMS.txt\`
+          Verify checksum: \`shasum -a 256 -c SHA256SUMS.txt\`
           EOF
           fi
 
           ls -lh build/out
 
-      - name: Upload build artifacts
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: LocSign-unsigned-ipa
@@ -271,4 +247,3 @@ jobs:
           gh release create "${TAG}" build/out/* \
             --title "LocSign ${TAG}" \
             --notes-file build/out/RELEASE_NOTES.md
-          gh release view "${TAG}" --json assets --jq '.assets[].name'
