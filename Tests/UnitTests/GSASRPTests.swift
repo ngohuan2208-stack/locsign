@@ -75,10 +75,12 @@ final class GSASRPTests: XCTestCase {
         let vu = try GSASRPClient.modExp(vBytes, uBytes, nBytes, paddedTo: 256)
         let avu = try GSASRPClient.mulMod(pubA, vu, nBytes, paddedTo: 256)
         let sServer = try GSASRPClient.modExp(avu, privB, nBytes, paddedTo: 256)
-        let kServer = GSASRPClient.sha256(sServer)
+        let sServerMin = GSASRPClient.minimalBigEndian(sServer)
+        let pubAMin = GSASRPClient.minimalBigEndian(pubA)
+        let kServer = GSASRPClient.sha256(sServerMin)
 
         XCTAssertEqual(clientProofs.sessionKeyK, kServer)
-        XCTAssertEqual(clientProofs.expectedM2, GSASRPClient.sha256(pubA + clientProofs.M1 + kServer))
+        XCTAssertEqual(clientProofs.expectedM2, GSASRPClient.sha256(pubAMin + clientProofs.M1 + kServer))
     }
 
     func testPasswordKeyDerivationS2KAndS2KFO() throws {
@@ -127,6 +129,9 @@ final class GSASRPTests: XCTestCase {
         for header in ["X-Apple-I-MD", "X-Apple-I-MD-M", "X-Apple-I-MD-RINFO", "X-Apple-I-MD-LU", "X-Mme-Device-Id", "X-MMe-Client-Info"] {
             XCTAssertEqual(req.value(forHTTPHeaderField: header), cpd[header] as? String)
         }
+        XCTAssertEqual(req.value(forHTTPHeaderField: "X-Apple-Locale"), cpd["loc"] as? String)
+        XCTAssertEqual(req.value(forHTTPHeaderField: "X-Apple-I-Auth-Type"), "0")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id"), "com.apple.iCloudHelper")
     }
 
     func testConstantTimeEqual() {

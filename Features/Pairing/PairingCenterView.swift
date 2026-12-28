@@ -47,6 +47,26 @@ public struct PairingCenterView: View {
                         }
                     }
 
+                    GlassCard {
+                        let osMode = PairingService.currentOSPairingMode()
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                LocSignPulseDot(isActive: osMode.isAutoPairingEligible, size: 8)
+                                Text(osMode.isAutoPairingEligible ? "On-Device Pairing Eligible" : "Computer Pairing File Required")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(LocSignTheme.textPrimary)
+                                Spacer()
+                                StatusBadge(
+                                    title: osMode.badgeTitle,
+                                    color: osMode.isAutoPairingEligible ? LocSignTheme.statusSuccess : LocSignTheme.statusWarning
+                                )
+                            }
+                            Text(osMode.explanation)
+                                .font(.caption2)
+                                .foregroundColor(LocSignTheme.textSecondary)
+                        }
+                    }
+
                     if let s = summary {
                         GlassCard {
                             VStack(alignment: .leading, spacing: 8) {

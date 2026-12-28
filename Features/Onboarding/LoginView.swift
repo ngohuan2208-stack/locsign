@@ -358,7 +358,18 @@ public struct LoginView: View {
             }
         } catch {
             authState = .unavailable(reason: error.localizedDescription)
-            errorMessage = "\(error.localizedDescription)\n\nCheck 'Anisette Server' above or tap \"Continue Offline\" to use the IPA Inspector, Sources, and diagnostics right away."
+            let raw = error.localizedDescription
+            let hint: String
+            if raw.contains("-20101") {
+                hint = "Tip: Apple returned -20101. Double-check your password (no extra spaces) or tap \"Test & Save Endpoint\" above to refresh Anisette v3."
+            } else if raw.contains("-22411") || raw.contains("-29004") {
+                hint = "Tip: Anisette data may be stale or rejected. Check device clock & try another preset server above."
+            } else if raw.contains("-20209") {
+                hint = "Tip: Your Apple Account appears locked. Unlock it at appleid.apple.com."
+            } else {
+                hint = "Check 'Anisette Server' above or tap \"Continue Offline\" to use the IPA Inspector, Sources, and diagnostics right away."
+            }
+            errorMessage = "\(raw)\n\n\(hint)"
         }
     }
 

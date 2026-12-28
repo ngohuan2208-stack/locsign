@@ -106,4 +106,14 @@ final class PairingAndAnisetteV3Tests: XCTestCase {
         XCTAssertEqual(data.oneTimePassword, "mock-otp")
         XCTAssertTrue(data.redactedSummary.contains("REDACTED"))
     }
+
+    func testOSPairingModeDetection() {
+        let ios26 = PairingService.currentOSPairingMode(majorVersion: 26)
+        XCTAssertFalse(ios26.isAutoPairingEligible)
+        XCTAssertEqual(ios26, .manualFileRequired(majorVersion: 26))
+
+        let ios27 = PairingService.currentOSPairingMode(majorVersion: 27)
+        XCTAssertTrue(ios27.isAutoPairingEligible)
+        XCTAssertEqual(ios27, .autoPairingEligible(majorVersion: 27))
+    }
 }

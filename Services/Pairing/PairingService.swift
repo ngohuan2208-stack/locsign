@@ -34,9 +34,45 @@ public struct PairingRecordSummary: Equatable, Sendable {
     }
 }
 
+/// Indicates whether the current iOS version requires a computer-generated `.mobiledevicepairing` file
+/// or is eligible for on-device (computer-free) pairing workflows on iOS 27+.
+public enum PairingOSMode: Equatable, Sendable {
+    case autoPairingEligible(majorVersion: Int)
+    case manualFileRequired(majorVersion: Int)
+
+    public var isAutoPairingEligible: Bool {
+        if case .autoPairingEligible = self { return true }
+        return false
+    }
+
+    public var badgeTitle: String {
+        switch self {
+        case let .autoPairingEligible(v): return "iOS \(v) • Auto-Pair"
+        case let .manualFileRequired(v): return "iOS \(v) • File Required"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case let .autoPairingEligible(v):
+            return "iOS \(v) supports on-device pairing workflows without a computer. Stock sandbox permissions still apply; no fake pairing file is created."
+        case let .manualFileRequired(v):
+            return "iOS \(v) (below iOS 27) requires importing a `.mobiledevicepairing` file generated from a computer (Mac/Windows)."
+        }
+    }
+}
+
 /// Real `.mobiledevicepairing` / `.plist` parser, validator, and Keychain-backed store.
 /// Note: Storing a valid pairing file does NOT bypass iOS sandbox restrictions on `lockdownd` / `installation_proxy`.
 public actor PairingService: PairingManaging {
+    public static let autoPairingMinimumIOSMajor = 27
+
+    public static func currentOSPairingMode(majorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> PairingOSMode {
+        if majorVersion >= autoPairingMinimumIOSMajor {
+            return .autoPairingEligible(majorVersion: majorVersion)
+        }
+        return .manualFileRequired(majorVersion: majorVersion)
+    }
     private static let keychainKey = "locsign.pairing_record_plist"
     private static let importedDateKey = "locsign.pairing_imported_at"
 

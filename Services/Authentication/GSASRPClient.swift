@@ -55,10 +55,10 @@ public final class GSASRPClient: Sendable {
 
     public static let groupLengthBytes = Int(SRP_GROUP_BYTES) // 256
     public static let generatorByte: UInt8 = 2
-    public static let clientInfoHeader = "<MacBookPro18,3> <Mac OS X;13.4;22F66> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    public static let clientInfoHeader = "<MacBookPro18,3> <macOS;15.0;24A335> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 
     public static let gsaURL = URL(string: "https://gsa.apple.com/grandslam/GsService2")!
-    public static let verifyCodeURL = URL(string: "https://gsa.apple.com/auth/verify/trusteddevice/securitycode")!
+    public static let verifyCodeURL = URL(string: "https://gsa.apple.com/grandslam/GsService2/validate")!
     public static let resendCodeURL = URL(string: "https://gsa.apple.com/auth/verify/trusteddevice")!
 
     private let session: URLSession
@@ -370,19 +370,34 @@ public final class GSASRPClient: Sendable {
             throw LocSignError.authenticationFailed(reason: "SRP shared secret computation failed (code \(rc)).")
         }
 
-        // K = H(PAD(S, 256))
-        let K = sha256(sBytes)
+        // Strip leading 0x00 bytes to match AppleIDAuthSupport (ccsrp minimal big-endian)
+        let sMin = minimalBigEndian(sBytes)
+        let aMin = minimalBigEndian(aBytes)
+        let bMin = minimalBigEndian(bBytes)
 
-        // M1 = H( (H(N) XOR H(g)) || H(username) || salt || PAD(A) || PAD(B) || K )
+        // K = H(min_be(S))
+        let K = sha256(sMin)
+
+        // M1 = H( (H(N) XOR H(pad256(g))) || H(username) || salt || min_be(A) || min_be(B) || K )
         let hN = sha256(nBytes)
         let hg = sha256(gBytes)
         let hNG = Data(zip(hN, hg).map { $0 ^ $1 })
         let hUser = sha256(Data(appleID.lowercased().utf8))
-        let M1 = sha256(hNG + hUser + salt + aBytes + bBytes + K)
+        let M1 = sha256(hNG + hUser + salt + aMin + bMin + K)
 
-        // M2 = H(PAD(A) || M1 || K)
-        let expectedM2 = sha256(aBytes + M1 + K)
+        // M2 = H(min_be(A) || M1 || K)
+        let expectedM2 = sha256(aMin + M1 + K)
         return (M1, expectedM2, K)
+    }
+
+    /// Strips leading zero bytes (returning at least 1 zero byte if the value is zero).
+    public static func minimalBigEndian(_ data: Data) -> Data {
+        var idx = data.startIndex
+        let end = data.index(before: data.endIndex)
+        while idx < end && data[idx] == 0 {
+            idx = data.index(after: idx)
+        }
+        return Data(data[idx...])
     }
 
     // MARK: - GSA Handshake (`init` -> `complete` -> optional `2FA`)
@@ -476,8 +491,8 @@ public final class GSASRPClient: Sendable {
 
         if let status = completeBody["Status"] as? [String: Any],
            let ec = status["ec"] as? Int, ec != 0 {
-            let em = (status["em"] as? String) ?? "Apple authentication rejected (code \(ec))."
-            throw LocSignError.authenticationFailed(reason: em)
+            let em = (status["em"] as? String) ?? "Apple authentication rejected."
+            throw LocSignError.authenticationFailed(reason: "\(em) (code \(ec))")
         }
 
         // Strict mutual authentication: M2 MUST be present and match in constant time.
@@ -496,7 +511,13 @@ public final class GSASRPClient: Sendable {
             throw LocSignError.authenticationFailed(reason: "GSA response is missing encrypted session payload (spd).")
         }
         let decrypted = try Self.decryptSPD(spd, sessionKeyK: proofs.sessionKeyK)
-        guard let plist = try PropertyListSerialization.propertyList(from: decrypted, options: [], format: nil) as? [String: Any] else {
+        let plistData: Data
+        if decrypted.starts(with: Data("bplist".utf8)) || decrypted.starts(with: Data("<?xml".utf8)) {
+            plistData = decrypted
+        } else {
+            plistData = Data("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\">".utf8) + decrypted + Data("</plist>".utf8)
+        }
+        guard let plist = try PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
             throw LocSignError.authenticationFailed(reason: "Decrypted GSA spd payload is not a valid plist.")
         }
         adsid = (plist["adsid"] as? String) ?? ""
@@ -531,14 +552,11 @@ public final class GSASRPClient: Sendable {
         anisette: AnisetteData
     ) async throws -> GSAAuthSession {
         var request = URLRequest(url: Self.verifyCodeURL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpMethod = "GET"
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
         Self.applyAnisetteHeaders(to: &request, anisette: anisette)
         request.setValue(pendingSession.identityTokenHeader, forHTTPHeaderField: "X-Apple-Identity-Token")
-
-        let payload = ["securityCode": ["code": code.trimmingCharacters(in: .whitespacesAndNewlines)]]
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        request.setValue(code.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "security-code")
 
         let (_, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -555,13 +573,15 @@ public final class GSASRPClient: Sendable {
         anisette: AnisetteData
     ) async throws {
         var request = URLRequest(url: Self.resendCodeURL)
-        request.httpMethod = "PUT"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpMethod = "GET"
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
         Self.applyAnisetteHeaders(to: &request, anisette: anisette)
         request.setValue(pendingSession.identityTokenHeader, forHTTPHeaderField: "X-Apple-Identity-Token")
 
         let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+        // Note: Apple returns HTTP 401 on GET /auth/verify/trusteddevice while still sending the push notification.
+        guard let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) || http.statusCode == 401 else {
             throw LocSignError.authenticationFailed(reason: "Failed to request 2FA code resend.")
         }
     }
@@ -579,6 +599,7 @@ public final class GSASRPClient: Sendable {
             "pbe": false,
             "prkgen": true,
             "svct": "iCloud",
+            "loc": locale,
             "X-Apple-I-MD": anisette.oneTimePassword,
             "X-Apple-I-MD-M": anisette.machineID,
             "X-Apple-I-MD-RINFO": anisette.routingInfo,
@@ -586,8 +607,7 @@ public final class GSASRPClient: Sendable {
             "X-Mme-Device-Id": anisette.deviceUniqueIdentifier,
             "X-MMe-Client-Info": clientInfo,
             "X-Apple-I-Client-Time": clientTime,
-            "X-Apple-I-TimeZone": timeZone,
-            "X-Apple-Locale": locale
+            "X-Apple-I-TimeZone": timeZone
         ]
     }
 
@@ -597,6 +617,8 @@ public final class GSASRPClient: Sendable {
         let timeZone = TimeZone.current.abbreviation() ?? "UTC"
         let locale = Locale.current.identifier
         let clientInfo = anisette.clientInfo ?? clientInfoHeader
+        request.setValue("0", forHTTPHeaderField: "X-Apple-I-Auth-Type")
+        request.setValue("com.apple.iCloudHelper", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
         request.setValue(anisette.oneTimePassword, forHTTPHeaderField: "X-Apple-I-MD")
         request.setValue(anisette.machineID, forHTTPHeaderField: "X-Apple-I-MD-M")
         request.setValue(anisette.routingInfo, forHTTPHeaderField: "X-Apple-I-MD-RINFO")
@@ -632,8 +654,8 @@ public final class GSASRPClient: Sendable {
     private func validateGSAStatus(in responseBody: [String: Any]) throws {
         guard let status = responseBody["Status"] as? [String: Any] else { return }
         if let ec = status["ec"] as? Int, ec != 0 {
-            let em = (status["em"] as? String) ?? "Apple GSA error (code \(ec))."
-            throw LocSignError.authenticationFailed(reason: em)
+            let em = (status["em"] as? String) ?? "Apple GSA error."
+            throw LocSignError.authenticationFailed(reason: "\(em) (code \(ec))")
         }
     }
 
