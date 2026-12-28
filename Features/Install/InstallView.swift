@@ -5,11 +5,22 @@ import UniformTypeIdentifiers
 /// Supports real pure-Swift IPA inspection, Recent Imports, Pre-Signing Review,
 /// and transparent 8-step signing readiness (never fakes progress or success).
 public struct InstallView: View {
+    public enum SigningSourceMode: String, CaseIterable, Identifiable {
+        case appleID = "Apple ID"
+        case customCert = ".p12 Cert"
+        public var id: String { rawValue }
+    }
+
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var l10n: LocalizationManager
     @State private var isShowingImporter = false
     @State private var remoteURLText = ""
     @State private var latestReport: IPAInspectionReport?
     @State private var recentReports: [IPAInspectionReport] = []
+    @State private var authState: AuthenticationState = .signedOut
+    @State private var certificates: [SigningCertificateInfo] = []
+    @State private var profiles: [ProvisioningProfileInfo] = []
+    @State private var signingMode: SigningSourceMode = .appleID
     @State private var statusMessage: String?
     @State private var lastErrorMessage: String?
     @State private var isWorking = false
@@ -99,6 +110,11 @@ public struct InstallView: View {
             ) { result in
                 handleFileImport(result)
             }
+            .task {
+                authState = await environment.accountService.currentAuthenticationState()
+                certificates = await environment.provisioningService.listCertificates()
+                profiles = await environment.provisioningService.listProfiles()
+            }
         }
     }
 
@@ -171,20 +187,45 @@ public struct InstallView: View {
 
     private func preSigningReviewCard(_ report: IPAInspectionReport) -> some View {
         let slots = AppSlotCalculator.calculate(account: nil, apps: [], includeLocSignSelfSlot: true)
+        let bundleID = report.metadata?.bundleIdentifier ?? ""
+        let matchingProfile = profiles.first(where: { $0.matches(bundleIdentifier: bundleID) })
+        let accountText: String = {
+            if case let .signedIn(email) = authState { return email }
+            return l10n.language == .vietnamese ? "Chưa đăng nhập" : "Not Signed In"
+        }()
+
         return GlassCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Pre-Signing Review")
+            VStack(alignment: .leading, spacing: 10) {
+                Text(l10n.language == .vietnamese ? "Kiểm tra trước khi ký & cài" : "Pre-Signing Review")
                     .font(LocSignTypography.sectionHeader)
                     .foregroundColor(LocSignTheme.textPrimary)
-                reviewRow("Target Bundle ID", report.metadata?.bundleIdentifier ?? "Unknown")
+
+                Picker("Signing Source", selection: $signingMode) {
+                    ForEach(SigningSourceMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                reviewRow("Target Bundle ID", bundleID.isEmpty ? "Unknown" : bundleID)
                 reviewRow("Entitlements Found", "\(report.metadata?.entitlements.count ?? 0)")
-                reviewRow("Account", "Not Signed In")
-                reviewRow("Tracked App Slots", slots.availableAppSlots.map { "\($0) available (local)" } ?? "Unlimited")
+
+                if signingMode == .appleID {
+                    reviewRow("Apple ID", accountText)
+                    reviewRow("Tracked App Slots", slots.availableAppSlots.map { "\($0) available (local)" } ?? "Unlimited")
+                } else {
+                    reviewRow("Imported .p12", certificates.first?.commonName ?? (l10n.language == .vietnamese ? "Chưa có .p12" : "None"))
+                    reviewRow("Matching Profile", matchingProfile?.name ?? (l10n.language == .vietnamese ? "Chưa khớp" : "No match"))
+                    if let exp = matchingProfile?.expirationDate {
+                        reviewRow("Profile Expiry", Date.locSignFormattedRemaining(exp.timeIntervalSinceNow))
+                    }
+                }
+
                 HStack(spacing: 10) {
                     Button {
                         Task { await saveToLibrary(report) }
                     } label: {
-                        Text("Save to My Apps")
+                        Text(l10n.language == .vietnamese ? "Lưu vào Ứng dụng" : "Save to My Apps")
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
@@ -194,9 +235,13 @@ public struct InstallView: View {
                     .disabled(report.metadata == nil)
 
                     NavigationLink {
-                        AppleAccountCenterView()
+                        if signingMode == .appleID {
+                            AppleAccountCenterView()
+                        } else {
+                            CertificateManagerView()
+                        }
                     } label: {
-                        Text("Account & Anisette")
+                        Text(signingMode == .appleID ? "Apple ID" : "Certificates")
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
@@ -204,6 +249,14 @@ public struct InstallView: View {
                     .buttonStyle(.bordered)
                     .tint(LocSignTheme.accentSecondary)
                 }
+
+                Text(
+                    l10n.language == .vietnamese
+                        ? "Lưu ý: Kiểm tra IPA, Apple ID & .p12 chạy thật 100%. Bước ký Mach-O & đẩy trực tiếp qua installation_proxy cần tích hợp thư viện gốc (idevice / minimuxer)."
+                        : "Note: IPA inspection, Apple ID & .p12 validation are live. Final Mach-O signing & installation_proxy push require a native staticlib (idevice / minimuxer)."
+                )
+                .font(.caption2)
+                .foregroundColor(LocSignTheme.textSecondary)
             }
         }
     }

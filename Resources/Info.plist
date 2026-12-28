@@ -46,9 +46,10 @@
 		<false/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LocSign uses the local network to advertise the _remotepairing._tcp service for on-device pairing and communicate with your LocalVPN loopback tunnel.</string>
+	<string>LocSign advertises an on-device pairing service (_remotepairing-pairable-host._tcp) so this iPhone can discover and pair with it, and communicates with your LocalVPN loopback tunnel.</string>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_remotepairing-pairable-host._tcp</string>
 		<string>_remotepairing._tcp</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
