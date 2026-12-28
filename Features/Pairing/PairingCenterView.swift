@@ -135,19 +135,43 @@ public struct PairingCenterView: View {
                                     .buttonStyle(.bordered)
                                     .tint(LocSignTheme.accentSecondary)
 
+                                    if let pin = pairingHost.state.currentPIN {
+                                        VStack(spacing: 8) {
+                                            Text(l10n.language == .vietnamese ? "MÃ GHÉP NỐI 6 SỐ THẬT" : "REAL 6-DIGIT PAIRING PIN")
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundColor(LocSignTheme.accentSecondary)
+                                            Text(pin)
+                                                .font(.system(size: 36, weight: .bold, design: .monospaced))
+                                                .tracking(6)
+                                                .foregroundColor(LocSignTheme.textPrimary)
+                                            Button {
+                                                UIPasteboard.general.string = pin
+                                                feedbackMessage = l10n.language == .vietnamese ? "Đã copy mã ghép nối \(pin)." : "Copied pairing PIN."
+                                                isError = false
+                                            } label: {
+                                                Label(l10n.language == .vietnamese ? "Copy mã" : "Copy PIN", systemImage: "doc.on.doc")
+                                                    .font(.caption.weight(.semibold))
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .tint(LocSignTheme.accentSecondary)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(14)
+                                        .background(LocSignTheme.accent.opacity(0.18))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: LocSignTheme.cornerRadiusSmall)
+                                                .stroke(LocSignTheme.accentSecondary.opacity(0.65), lineWidth: 1.2)
+                                        )
+                                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                                        .locSignShimmer(active: true, intensity: 0.18)
+                                    }
+
                                     HStack(alignment: .top, spacing: 8) {
-                                        LocSignPulseDot(isActive: pairingHost.state.isAdvertising, size: 7)
+                                        LocSignPulseDot(isActive: pairingHost.state.isAdvertising || pairingHost.state.statusBadge == "PAIRED", size: 7)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(pairingHost.state.localizedDetail(language: l10n.language))
                                                 .font(.caption2)
-                                                .foregroundColor(pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning)
-                                            if pairingHost.incomingConnectionCount > 0 {
-                                                Text(l10n.language == .vietnamese
-                                                    ? "Kết nối từ Cài đặt: \(pairingHost.incomingConnectionCount)"
-                                                    : "Incoming Settings probes: \(pairingHost.incomingConnectionCount)")
-                                                    .font(.caption2.weight(.semibold))
-                                                    .foregroundColor(LocSignTheme.statusSuccess)
-                                            }
+                                                .foregroundColor(pairingHost.state.statusBadge == "PAIRED" ? LocSignTheme.statusSuccess : (pairingHost.state.isAdvertising ? LocSignTheme.accentSecondary : LocSignTheme.statusWarning))
                                         }
                                     }
                                     .padding(10)

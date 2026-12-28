@@ -114,6 +114,7 @@ public struct SettingsView: View {
                             Label("Release Information", systemImage: "shippingbox")
                         }
                         LabeledContent("Version", value: "\(deviceInfo.appVersion) (\(deviceInfo.appBuild))")
+                        LabeledContent("Native Core", value: NativeCapabilitiesReport.current().hasIDeviceXCFramework ? "idevice v0.1.68 (MIT)" : "Swift/C only")
                         LabeledContent("Mode", value: coordinator.isOfflineMode ? "Offline" : authState.displayTitle)
                         LabeledContent("Author", value: "Huân Ngô (wioos28)")
                         LabeledContent("Studio", value: "WStudio")

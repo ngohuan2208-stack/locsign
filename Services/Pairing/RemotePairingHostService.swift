@@ -1,19 +1,24 @@
 import Foundation
 import Network
 
-/// Live status of the on-device Bonjour `_remotepairing-pairable-host._tcp` listener.
+/// Live status of the on-device iOS 27+ RemotePairing host (`_remotepairing-pairable-host._tcp`).
 public enum RemotePairingHostState: Equatable, Sendable {
     case stopped
     case requestingPermission
     case starting
-    case advertising(serviceName: String, port: UInt16, transport: String)
+    case waitingForDevice(engine: String)
+    case awaitingPIN(pin: String)
+    case paired(peerName: String, peerModel: String?, maskedUDID: String?)
     case permissionDenied
-    case waitingForLocalNetworkPermission(reason: String)
     case failed(reason: String)
 
     public var isAdvertising: Bool {
-        if case .advertising = self { return true }
-        return false
+        switch self {
+        case .waitingForDevice, .awaitingPIN, .requestingPermission, .starting:
+            return true
+        default:
+            return false
+        }
     }
 
     public var statusBadge: String {
@@ -21,233 +26,155 @@ public enum RemotePairingHostState: Equatable, Sendable {
         case .stopped: return "STOPPED"
         case .requestingPermission: return "CHECKING"
         case .starting: return "STARTING"
-        case .advertising: return "LIVE"
+        case .waitingForDevice: return "WAITING"
+        case .awaitingPIN: return "ENTER PIN"
+        case .paired: return "PAIRED"
         case .permissionDenied: return "DENIED"
-        case .waitingForLocalNetworkPermission: return "PERMISSION"
         case .failed: return "ERROR"
         }
+    }
+
+    public var currentPIN: String? {
+        if case let .awaitingPIN(pin) = self { return pin }
+        return nil
     }
 
     public func localizedDetail(language: AppLanguage) -> String {
         switch self {
         case .stopped:
             return language == .vietnamese
-                ? "Host ghép nối (_remotepairing-pairable-host._tcp) đang tắt."
-                : "Pairing host (_remotepairing-pairable-host._tcp) is stopped."
+                ? "Host ghép nối iOS 27 (_remotepairing-pairable-host._tcp) đang tắt."
+                : "iOS 27 pairing host (_remotepairing-pairable-host._tcp) is stopped."
         case .requestingPermission:
             return language == .vietnamese
                 ? "Đang kiểm tra quyền Mạng cục bộ (Local Network)..."
                 : "Checking Local Network permission..."
         case .starting:
             return language == .vietnamese
-                ? "Đang khởi động dịch vụ ghép nối iOS 27 (_remotepairing-pairable-host._tcp)..."
-                : "Starting iOS 27 pairing host (_remotepairing-pairable-host._tcp)..."
-        case let .advertising(name, port, transport):
+                ? "Đang khởi động lõi ghép nối native (idevice v0.1.68)..."
+                : "Starting native idevice v0.1.68 pairable host..."
+        case let .waitingForDevice(engine):
             return language == .vietnamese
-                ? "Đang phát '\(name)' (_remotepairing-pairable-host._tcp) trên cổng TCP \(port) qua \(transport). Mở Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển để xem thiết bị. (Phản hồi mã 6 số TLV8/SRP cần thư viện idevice/minimuxer — không tạo mã giả.)"
-                : "Broadcasting '\(name)' (_remotepairing-pairable-host._tcp) on TCP port \(port) via \(transport). Open Settings → Privacy & Security → Developer Mode to see it. (Real 6-digit TLV8/SRP handshake requires idevice/minimuxer — no fake PIN.)"
+                ? "Đang phát LocSign qua \(engine). Hãy mở Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển và chọn LocSign để nhận mã 6 số thật!"
+                : "Advertising LocSign via \(engine). Open Settings → Privacy & Security → Developer Mode and select LocSign to receive your real 6-digit PIN!"
+        case .awaitingPIN:
+            return language == .vietnamese
+                ? "Nhập mã 6 số bên dưới vào hộp thoại ghép nối trong Cài đặt iOS."
+                : "Enter the 6-digit PIN below into the pairing prompt in iOS Settings."
+        case let .paired(name, model, _):
+            let modelText = model.map { " (\($0))" } ?? ""
+            return language == .vietnamese
+                ? "Ghép nối thành công với \(name)\(modelText)! File ghép nối đã lưu an toàn trong Keychain."
+                : "Paired with \(name)\(modelText)! Real RpPairingFile saved securely in Keychain."
         case .permissionDenied:
             return language == .vietnamese
-                ? "Quyền Mạng cục bộ bị từ chối. Hãy vào Cài đặt → LocSign → bật 'Mạng cục bộ' rồi thử lại."
+                ? "Quyền Mạng cục bộ bị từ chối. Vào Cài đặt → LocSign → bật 'Mạng cục bộ' rồi thử lại."
                 : "Local Network permission denied. Enable Settings → LocSign → Local Network, then retry."
-        case let .waitingForLocalNetworkPermission(reason):
-            return language == .vietnamese
-                ? "Đang chờ Mạng cục bộ / Wi-Fi. Vào Cài đặt → LocSign → bật 'Mạng cục bộ'. (\(reason))"
-                : "Waiting for Local Network / Wi-Fi. Enable Settings → LocSign → Local Network. (\(reason))"
         case let .failed(reason):
             return language == .vietnamese
-                ? "Lỗi khởi động host: \(reason)"
-                : "RemotePairing host failed: \(reason)"
+                ? "Lỗi ghép nối: \(reason)"
+                : "Pairing failed: \(reason)"
         }
     }
 }
 
-/// Real on-device `_remotepairing-pairable-host._tcp` Bonjour host for iOS 27 Developer Mode.
-/// 1. Explicitly probes Local Network authorization so iOS displays the system Allow dialog.
-/// 2. Advertises `_remotepairing-pairable-host._tcp` (the service type iOS 27 Developer Mode scans for).
-/// 3. Falls back cleanly to `NetService` on the main RunLoop if `NWListener` drops with `-65569`.
-/// Never generates fake 6-digit pairing PINs or fake pairing records.
+/// Real on-device `_remotepairing-pairable-host._tcp` pairing host powered by `jkcoxson/idevice` (MIT).
+/// - Requests Local Network authorization first so iOS displays the system Allow prompt.
+/// - Invokes `pairable_host_accept` in Rust to advertise `_remotepairing-pairable-host._tcp` via mDNS,
+///   execute Apple's TLV8/SRP/Curve25519 responder, emit the **real 6-digit PIN**, and store the
+///   resulting `RpPairingFile` securely inside `KeychainStore`.
 @MainActor
 public final class RemotePairingHostService: NSObject, ObservableObject {
     @Published public private(set) var state: RemotePairingHostState = .stopped
     @Published public private(set) var incomingConnectionCount: Int = 0
 
-    /// Exact Bonjour service type scanned by iOS 27 Settings → Developer Mode.
     public static let serviceType = "_remotepairing-pairable-host._tcp"
+    public static let rpPairingKeychainKey = "com.wstudio.locsign.rppairing.v1"
+    public static let hostAltIRKKeychainKey = "com.wstudio.locsign.hostaltirk.v1"
 
     private let authChecker = LocalNetworkAuthorization()
-    private var listener: NWListener?
-    private var netService: NetService?
-    private var didAttemptFallback = false
-    private let queue = DispatchQueue(label: "com.wstudio.locsign.remotepairing", qos: .userInitiated)
+    private let bridge = IDevicePairingHostBridge()
+    private let keychain: KeychainStoring
+    private var pairingTask: Task<Void, Never>?
 
-    public override init() {
+    public init(keychain: KeychainStoring = KeychainStore()) {
+        self.keychain = keychain
         super.init()
+    }
+
+    public func hasStoredRpPairing() -> Bool {
+        guard let data = try? keychain.data(forKey: Self.rpPairingKeychainKey) else { return false }
+        return !data.isEmpty
+    }
+
+    public func clearStoredRpPairing() {
+        try? keychain.deleteValue(forKey: Self.rpPairingKeychainKey)
+        try? keychain.deleteValue(forKey: Self.hostAltIRKKeychainKey)
     }
 
     public func startAdvertising(serviceName: String = "LocSign") {
         stopAdvertising()
-        didAttemptFallback = false
         let sanitized = String(serviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
         let finalName = sanitized.isEmpty ? "LocSign" : sanitized
 
-        Task {
+        pairingTask = Task {
             state = .requestingPermission
             let granted = await authChecker.requestAuthorization(timeoutSeconds: 2.5)
+            guard !Task.isCancelled else { return }
             guard granted else {
                 state = .permissionDenied
                 return
             }
-            state = .starting
-            startNWListener(name: finalName, attachBonjourToListener: true)
+
+            guard IDevicePairingHostBridge.isLinked else {
+                state = .failed(reason: "IDevice.xcframework is not linked in this build.")
+                return
+            }
+
+            state = .waitingForDevice(engine: "idevice v0.1.68 (mDNS + SRP)")
+            do {
+                let result = try await bridge.acceptPairing(
+                    hostName: finalName,
+                    model: "Mac17,7",
+                    onPIN: { [weak self] pin in
+                        Task { @MainActor in
+                            self?.incomingConnectionCount += 1
+                            self?.state = .awaitingPIN(pin: pin)
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+
+                // Store real RpPairingFile + altIRK strictly in Keychain
+                try keychain.setData(result.pairingFileData, forKey: Self.rpPairingKeychainKey)
+                try keychain.setData(result.hostAltIRK, forKey: Self.hostAltIRKKeychainKey)
+
+                let maskedUDID = result.peerUDID.map { id -> String in
+                    guard id.count > 8 else { return id }
+                    return "\(id.prefix(4))…\(id.suffix(4))"
+                }
+                state = .paired(
+                    peerName: result.peerName ?? "iPhone",
+                    peerModel: result.peerModel,
+                    maskedUDID: maskedUDID
+                )
+            } catch {
+                guard !Task.isCancelled else { return }
+                let msg = error.localizedDescription
+                if msg.lowercased().contains("cancel") {
+                    state = .stopped
+                } else {
+                    state = .failed(reason: Redactor.sanitize(msg))
+                }
+            }
         }
     }
 
     public func stopAdvertising() {
-        netService?.stop()
-        netService?.remove(from: .main, forMode: .common)
-        netService?.delegate = nil
-        netService = nil
-        listener?.cancel()
-        listener = nil
+        bridge.cancel()
+        pairingTask?.cancel()
+        pairingTask = nil
+        if case .paired = state { return }
         state = .stopped
-    }
-
-    private func startNWListener(name: String, attachBonjourToListener: Bool) {
-        let tcpOptions = NWProtocolTCP.Options()
-        tcpOptions.enableKeepalive = true
-        let params = NWParameters(tls: nil, tcp: tcpOptions)
-        params.allowLocalEndpointReuse = true
-        params.includePeerToPeer = false
-
-        do {
-            let newListener = try NWListener(using: params)
-            if attachBonjourToListener {
-                newListener.service = NWListener.Service(name: name, type: Self.serviceType, domain: "local.")
-            }
-
-            newListener.stateUpdateHandler = { [weak self] newState in
-                Task { @MainActor in
-                    guard let self else { return }
-                    switch newState {
-                    case .setup:
-                        self.state = .starting
-                    case let .waiting(error):
-                        if Self.isPolicyDenied(error) {
-                            self.state = .permissionDenied
-                        } else if Self.isDefunctConnection(error) && attachBonjourToListener && !self.didAttemptFallback {
-                            self.switchToNetServiceFallback(name: name)
-                        } else {
-                            self.state = .waitingForLocalNetworkPermission(reason: Self.describe(error: error))
-                        }
-                    case .ready:
-                        let port = newListener.port?.rawValue ?? 0
-                        if attachBonjourToListener {
-                            self.state = .advertising(serviceName: name, port: port, transport: "NWListener")
-                        } else {
-                            self.publishNetService(name: name, port: port)
-                        }
-                    case let .failed(error):
-                        if Self.isPolicyDenied(error) {
-                            self.state = .permissionDenied
-                            self.listener = nil
-                        } else if Self.isDefunctConnection(error) && attachBonjourToListener && !self.didAttemptFallback {
-                            self.switchToNetServiceFallback(name: name)
-                        } else {
-                            self.state = .failed(reason: Self.describe(error: error))
-                            self.listener = nil
-                        }
-                    case .cancelled:
-                        if case .failed = self.state { break }
-                        if case .permissionDenied = self.state { break }
-                        if !self.didAttemptFallback {
-                            self.state = .stopped
-                        }
-                    @unknown default:
-                        break
-                    }
-                }
-            }
-
-            newListener.newConnectionHandler = { [weak self] connection in
-                // Count real incoming probes from iOS Settings without faking TLV8/SRP pairing replies.
-                Task { @MainActor in
-                    self?.incomingConnectionCount += 1
-                }
-                connection.cancel()
-            }
-
-            listener = newListener
-            newListener.start(queue: queue)
-        } catch {
-            state = .failed(reason: error.localizedDescription)
-        }
-    }
-
-    private func switchToNetServiceFallback(name: String) {
-        didAttemptFallback = true
-        listener?.cancel()
-        listener = nil
-        state = .starting
-        startNWListener(name: name, attachBonjourToListener: false)
-    }
-
-    private func publishNetService(name: String, port: UInt16) {
-        guard port > 0 else {
-            state = .failed(reason: "Could not allocate local TCP port.")
-            return
-        }
-        let service = NetService(domain: "local.", type: "\(Self.serviceType).", name: name, port: Int32(port))
-        service.delegate = self
-        service.schedule(in: .main, forMode: .common)
-        service.publish()
-        self.netService = service
-        state = .advertising(serviceName: name, port: port, transport: "NetService")
-    }
-
-    private static func isPolicyDenied(_ error: NWError) -> Bool {
-        if case let .dns(code) = error {
-            return code == -65570 // kDNSServiceErr_PolicyDenied
-        }
-        return false
-    }
-
-    private static func isDefunctConnection(_ error: NWError) -> Bool {
-        if case let .dns(code) = error {
-            return code == -65569 // kDNSServiceErr_DefunctConnection
-        }
-        return error.localizedDescription.contains("-65569") || error.localizedDescription.contains("DefunctConnection")
-    }
-
-    private static func describe(error: NWError) -> String {
-        if isPolicyDenied(error) {
-            return "Local Network permission denied (-65570)."
-        }
-        if isDefunctConnection(error) {
-            return "mDNSResponder dropped (-65569). Ensure Wi-Fi & Local Network are ON, then retry."
-        }
-        return error.localizedDescription
-    }
-}
-
-extension RemotePairingHostService: NetServiceDelegate {
-    nonisolated public func netServiceDidPublish(_ sender: NetService) {
-        Task { @MainActor in
-            let port = UInt16(max(0, sender.port))
-            self.state = .advertising(serviceName: sender.name, port: port, transport: "NetService")
-        }
-    }
-
-    nonisolated public func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
-        let code = errorDict[NetService.errorCode]?.intValue ?? -1
-        Task { @MainActor in
-            if code == -72008 || code == -72000 || code == -65569 || code == -65570 {
-                self.state = .waitingForLocalNetworkPermission(
-                    reason: "Bonjour code \(code). Check Settings → LocSign → Local Network, verify Wi-Fi is ON (disable LocalVPN briefly during pairing if needed)."
-                )
-            } else {
-                self.state = .failed(reason: "NetService error \(code).")
-            }
-        }
     }
 }

@@ -23,10 +23,11 @@ build/
 *.xcarchive
 *.app
 
-# Swift Package Manager
+# Swift Package Manager & Prebuilt Native Frameworks
 .build/
 .swiftpm/
 Packages/
+Vendor/
 
 # Signing, Credentials & Pairing (NEVER commit)
 *.mobileprovision

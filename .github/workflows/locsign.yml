@@ -101,6 +101,26 @@ jobs:
           echo "is_release=${IS_RELEASE}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
 
+      - name: Cache IDevice.xcframework (v0.1.68)
+        id: cache-idevice
+        uses: actions/cache@v4
+        with:
+          path: Vendor/IDevice
+          key: idevice-xcframework-v0.1.68
+
+      - name: Download jkcoxson/idevice v0.1.68 XCFramework
+        if: steps.cache-idevice.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p Vendor/IDevice /tmp/idevice-dl
+          curl -fsSL "https://github.com/jkcoxson/idevice/releases/download/v0.1.68/idevice-xcframework-v0.1.68.zip" -o /tmp/idevice.zip
+          unzip -qo /tmp/idevice.zip -d /tmp/idevice-dl
+          # Move IDevice.xcframework and plist.xcframework to flat Vendor/IDevice/
+          find /tmp/idevice-dl -maxdepth 3 -name "IDevice.xcframework" -exec mv {} Vendor/IDevice/ \;
+          find /tmp/idevice-dl -maxdepth 3 -name "plist.xcframework" -exec mv {} Vendor/IDevice/ \;
+          rm -rf /tmp/idevice.zip /tmp/idevice-dl
+          ls -la Vendor/IDevice
+
       - name: Install XcodeGen & generate project
         run: |
           set -euo pipefail
