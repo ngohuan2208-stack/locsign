@@ -103,7 +103,14 @@ jobs:
 
       - name: Install XcodeGen & generate project
         run: |
-          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip" -o /tmp/xcodegen.zip
+            unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen
+            export PATH="/tmp/xcodegen/xcodegen/bin:${PATH}"
+            echo "/tmp/xcodegen/xcodegen/bin" >> "${GITHUB_PATH}"
+          fi
+          xcodegen --version
           xcodegen generate --spec project.yml
 
       - name: Run XCTest on iOS Simulator (optional)
