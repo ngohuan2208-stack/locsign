@@ -15,9 +15,9 @@ final class ServiceStubContractTests: XCTestCase {
 
         do {
             _ = try await auth.signIn(appleID: "user@example.com", password: "redacted")
-            XCTFail("Auth signIn must not fabricate success in Phase 1")
+            XCTFail("Auth signIn must require a configured Anisette endpoint")
         } catch let error as LocSignError {
-            guard case .notImplemented = error else {
+            guard case .anisetteUnavailable = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
         } catch {

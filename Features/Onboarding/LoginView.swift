@@ -264,7 +264,7 @@ public struct LoginView: View {
     }
 
     private var privacyFootnote: some View {
-        Text("LocSign is an independent tool by WStudio and is not affiliated with Apple Inc. GSA/SRP authentication requires an integrated protocol client; LocSign never fakes login success.")
+        Text("LocSign uses a local pure-Swift GSA SRP-6a client with your configured HTTPS Anisette v3 server. Passwords, OTPs, and tokens are never logged or stored in plaintext. Not affiliated with Apple Inc.")
             .font(.caption2)
             .foregroundColor(LocSignTheme.textSecondary.opacity(0.85))
             .multilineTextAlignment(.center)
