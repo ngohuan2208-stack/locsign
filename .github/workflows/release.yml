@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag matching MARKETING_VERSION (e.g. v0.1.0)"
         required: true
         type: string
 
@@ -15,59 +15,130 @@ permissions:
   contents: write
 
 jobs:
+  validate-tag:
+    name: Verify Version Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate tag matches project.yml and release does not exist
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          echo "Validating release tag: ${TAG}"
+
+          python3 - <<PY
+          import re, sys
+          tag = "${TAG}"
+          if not re.match(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$", tag):
+              print(f"ERROR: Invalid semantic version tag: {tag}")
+              sys.exit(1)
+          proj = open("project.yml", encoding="utf-8").read()
+          m = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', proj)
+          if not m:
+              print("ERROR: MARKETING_VERSION not found in project.yml")
+              sys.exit(1)
+          expected = f"v{m.group(1)}"
+          if tag != expected:
+              print(f"ERROR: Tag {tag} does not match project.yml MARKETING_VERSION ({expected})")
+              sys.exit(1)
+          print(f"Tag {tag} matches project.yml MARKETING_VERSION.")
+          PY
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "ERROR: Release ${TAG} already exists. Refusing to overwrite."
+            exit 1
+          fi
+
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
   test:
+    needs: validate-tag
     uses: ./.github/workflows/test.yml
 
   build:
-    needs: test
+    needs: [validate-tag, test]
     uses: ./.github/workflows/build.yml
 
   publish:
     name: Publish GitHub Release
-    needs: [test, build]
+    needs: [validate-tag, test, build]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download built IPA artifact
+      - name: Download built artifacts
         uses: actions/download-artifact@v4
         with:
           name: LocSign-unsigned-ipa
-          path: release-assets
+          path: build-assets
 
-      - name: Verify checksum and prepare notes
-        id: meta
+      - name: Prepare versioned release assets and checksums
         env:
-          INPUT_TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          ls -la release-assets
-          cd release-assets
-          shasum -a 256 -c LocSign-unsigned.ipa.sha256 || sha256sum -c LocSign-unsigned.ipa.sha256
-          cd - >/dev/null
-          cat > release-notes.md <<EOF
-          ## LocSign ${TAG} (Unsigned Build)
+          mkdir -p release-assets
+          cp build-assets/LocSign-unsigned.ipa "release-assets/LocSign-${TAG}-unsigned.ipa"
+          cp build-assets/LocSign-unsigned.zip "release-assets/LocSign-${TAG}-unsigned.zip"
+          cp build-assets/BUILD_INFO.txt "release-assets/BUILD_INFO.txt"
 
-          > **Note:** This release contains an **unsigned** IPA archive (\`LocSign-unsigned.ipa\`). It must be signed with a valid Apple developer certificate before installation on an iOS device.
+          (cd release-assets && sha256sum "LocSign-${TAG}-unsigned.ipa" "LocSign-${TAG}-unsigned.zip" > SHA256SUMS.txt)
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
 
-          See \`IMPLEMENTATION_STATUS.md\` for exact details on implemented features and pending phases.
+          cat > release-assets/RELEASE_NOTES.md <<EOF
+          # LocSign ${TAG}
 
-          ### Checksum (SHA-256)
+          > **Unsigned Build Notice:** \`LocSign-${TAG}-unsigned.ipa\` is **unsigned** and must be signed with a valid Apple developer certificate (for example, via SideStore, AltStore, or Xcode) before installing on an iOS device.
+
+          ## Highlights
+          - Complete adaptive Light/Dark vector Asset System (\`Assets.xcassets\`: branding, 15 feature icons, 13 state illustrations, 11 color tokens).
+          - Four-tab SwiftUI shell (**My Apps**, **Install**, **Sources**, **Settings**) plus **Certificate Manager**, **IPA Inspector**, **Activity Center**, **Device Information**, and **Release Information**.
+          - Pure-Swift IPA Inspector with ZIP Slip, path traversal, and archive bomb protection, \`Info.plist\` parsing, \`embedded.mobileprovision\` inspection, and SHA-256 verification.
+          - Strict separation between certificate expiration and provisioning profile expiration (never inferred or fabricated).
+          - Explicit error reporting for sandbox-restricted and unimplemented signing/installation capabilities.
+
+          ## Verification
+          Verify downloaded files with:
+          \`\`\`bash
+          shasum -a 256 -c SHA256SUMS.txt
           \`\`\`
-          $(cat release-assets/LocSign-unsigned.ipa.sha256)
-          \`\`\`
+
+          ## Release Assets
+          - \`LocSign-${TAG}-unsigned.ipa\`
+          - \`LocSign-${TAG}-unsigned.zip\`
+          - \`SHA256SUMS.txt\`
+          - \`BUILD_INFO.txt\`
+          - \`RELEASE_NOTES.md\`
           EOF
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
         run: |
-          gh release create "${{ steps.meta.outputs.tag }}" \
-            release-assets/LocSign-unsigned.ipa \
-            release-assets/LocSign-unsigned.ipa.sha256 \
-            --title "LocSign ${{ steps.meta.outputs.tag }}" \
-            --notes-file release-notes.md \
-            --prerelease
+          set -euo pipefail
+          gh release create "${TAG}" \
+            "release-assets/LocSign-${TAG}-unsigned.ipa" \
+            "release-assets/LocSign-${TAG}-unsigned.zip" \
+            "release-assets/SHA256SUMS.txt" \
+            "release-assets/BUILD_INFO.txt" \
+            "release-assets/RELEASE_NOTES.md" \
+            --title "LocSign ${TAG}" \
+            --notes-file release-assets/RELEASE_NOTES.md
+
+      - name: Verify uploaded Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "${TAG}" --json assets --jq '.assets[].name'

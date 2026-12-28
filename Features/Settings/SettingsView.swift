@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Tab 4 — Settings
-/// Shows verified device info, honest account/pairing/network states, and redacted diagnostics.
+/// Keeps primary navigation clean while linking to Certificate Manager,
+/// Activity Center, Device Information, Release Information, and Diagnostic Logs.
 public struct SettingsView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var deviceInfo = DeviceInfoProvider.current()
@@ -17,26 +18,33 @@ public struct SettingsView: View {
                 LocSignBackdrop()
 
                 List {
+                    Section("Management") {
+                        NavigationLink {
+                            CertificateManagerView()
+                        } label: {
+                            Label("Certificates & Profiles", systemImage: "seal")
+                        }
+                        NavigationLink {
+                            ActivityCenterView()
+                        } label: {
+                            Label("Activity Center", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                    .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
+
                     Section("Account") {
                         LabeledContent("Apple ID Status", value: authState.displayTitle)
-                        LabeledContent("Two-Factor Auth", value: "Phase 3")
+                        LabeledContent("Two-Factor Auth", value: "Phase 5")
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 
-                    Section("Device") {
-                        LabeledContent("Model Identifier", value: deviceInfo.modelIdentifier)
-                        LabeledContent("OS", value: "\(deviceInfo.systemName) \(deviceInfo.systemVersion)")
-                        LabeledContent("Architecture", value: deviceInfo.architecture)
-                        LabeledContent("Available Storage", value: deviceInfo.formattedAvailableStorage)
-                        LabeledContent("Bundle ID", value: deviceInfo.bundleIdentifier)
-                    }
-                    .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
-
-                    Section("Pairing") {
-                        LabeledContent("Status", value: pairingStatus.isValid ? "Valid" : "Not Imported")
-                        Text(pairingStatus.detail)
-                            .font(.caption)
-                            .foregroundColor(LocSignTheme.textSecondary)
+                    Section("Device & Pairing") {
+                        NavigationLink {
+                            DeviceInfoView()
+                        } label: {
+                            Label("Device Information", systemImage: "iphone")
+                        }
+                        LabeledContent("Pairing Status", value: pairingStatus.isValid ? "Valid" : "Not Imported")
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 
@@ -53,8 +61,11 @@ public struct SettingsView: View {
                         NavigationLink("Diagnostic Logs (\(logs.count))") {
                             DiagnosticLogsView(logs: $logs)
                         }
-                        LabeledContent("Certificates", value: "0 loaded")
-                        LabeledContent("Provisioning Profiles", value: "0 loaded")
+                        NavigationLink {
+                            ReleaseInfoView()
+                        } label: {
+                            Label("Release Information", systemImage: "shippingbox")
+                        }
                     }
                     .listRowBackground(LocSignTheme.backgroundElevated.opacity(0.65))
 

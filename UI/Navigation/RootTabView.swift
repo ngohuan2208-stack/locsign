@@ -61,6 +61,5 @@ public struct RootTabView: View {
                 .tag(AppTab.settings)
         }
         .tint(LocSignTheme.accent)
-        .preferredColorScheme(.dark)
     }
 }

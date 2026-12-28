@@ -33,8 +33,6 @@ jobs:
 
       - name: Select newest compatible Xcode
         run: |
-          echo "Available Xcode installations:"
-          ls -d /Applications/Xcode*.app || true
           echo "Selected Xcode:"
           xcodebuild -version
           swift --version
@@ -49,13 +47,10 @@ jobs:
       - name: Validate project.yml
         run: |
           test -f project.yml
-          python3 -c "import sys; data=open('project.yml').read(); assert 'com.wstudio.locsign' in data, 'Missing bundle ID'; assert '16.0' in data, 'Missing iOS 16.0 target'"
+          python3 -c "data=open('project.yml').read(); assert 'com.wstudio.locsign' in data; assert '16.0' in data"
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
-
-      - name: Verify generated project and schemes
-        run: xcodebuild -project LocSign.xcodeproj -list
 
       - name: Build unsigned generic iOS app
         run: |
@@ -75,48 +70,59 @@ jobs:
             DEVELOPMENT_TEAM="" \
             clean build
 
-      - name: Package LocSign-unsigned.ipa
+      - name: Package IPA, ZIP, checksums, and BUILD_INFO
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
           test -d "${APP_PATH}"
-          rm -rf build/ipa_staging build/LocSign-unsigned.ipa
-          mkdir -p build/ipa_staging/Payload
+          rm -rf build/ipa_staging build/artifacts
+          mkdir -p build/ipa_staging/Payload build/artifacts
           cp -R "${APP_PATH}" build/ipa_staging/Payload/LocSign.app
-          cd build/ipa_staging
-          zip -r -y ../LocSign-unsigned.ipa Payload
-          cd - >/dev/null
-          ls -lh build/LocSign-unsigned.ipa
-          shasum -a 256 build/LocSign-unsigned.ipa > build/LocSign-unsigned.ipa.sha256
-          cat build/LocSign-unsigned.ipa.sha256
 
-      - name: Validate IPA structure
-        run: |
-          set -euo pipefail
-          IPA="build/LocSign-unsigned.ipa"
-          test -f "${IPA}"
-          unzip -t "${IPA}"
-          unzip -l "${IPA}" | grep -q "Payload/LocSign.app/Info.plist"
-          unzip -l "${IPA}" | grep -q "Payload/LocSign.app/LocSign"
+          (cd build/ipa_staging && zip -r -y ../artifacts/LocSign-unsigned.ipa Payload)
+          (cd build/ipa_staging && zip -r -y ../artifacts/LocSign-unsigned.zip Payload)
+
           PLIST_TMP=$(mktemp)
           trap 'rm -f "${PLIST_TMP}"' EXIT
-          unzip -p "${IPA}" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
+          unzip -p build/artifacts/LocSign-unsigned.ipa "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
           MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
-          echo "Bundle ID: ${BUNDLE_ID}"
-          echo "MinimumOSVersion: ${MIN_OS}"
-          echo "Version: ${VERSION}"
+          BUILD_NUM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_TMP}")
+
           test "${BUNDLE_ID}" = "com.wstudio.locsign"
           test "${MIN_OS}" = "16.0"
-          echo "IPA structural validation passed (note: archive is UNSIGNED and must be signed before device install)."
+          unzip -t build/artifacts/LocSign-unsigned.ipa
+          unzip -t build/artifacts/LocSign-unsigned.zip
 
-      - name: Upload LocSign-unsigned.ipa artifact
+          (cd build/artifacts && shasum -a 256 LocSign-unsigned.ipa LocSign-unsigned.zip > SHA256SUMS.txt)
+
+          cat > build/artifacts/BUILD_INFO.txt <<EOF
+          Project: LocSign
+          Bundle ID: ${BUNDLE_ID}
+          Version: ${VERSION} (${BUILD_NUM})
+          Minimum iOS: ${MIN_OS}
+          Configuration: Unsigned
+          Signed: NO (must be signed before device installation)
+          Commit: ${GITHUB_SHA}
+          Ref: ${GITHUB_REF_NAME}
+          Build Date (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          Xcode: $(xcodebuild -version | tr '\n' ' ')
+          Swift: $(swift --version | head -n 1)
+          EOF
+
+          ls -lh build/artifacts
+          cat build/artifacts/SHA256SUMS.txt
+          cat build/artifacts/BUILD_INFO.txt
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LocSign-unsigned-ipa
           path: |
-            build/LocSign-unsigned.ipa
-            build/LocSign-unsigned.ipa.sha256
+            build/artifacts/LocSign-unsigned.ipa
+            build/artifacts/LocSign-unsigned.zip
+            build/artifacts/SHA256SUMS.txt
+            build/artifacts/BUILD_INFO.txt
           retention-days: 14
           if-no-files-found: error

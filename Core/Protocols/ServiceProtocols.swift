@@ -5,6 +5,7 @@ import Foundation
 public protocol IPAProcessing: Sendable {
     func validateArchive(at url: URL, maxSizeBytes: Int64) async throws
     func inspectIPA(at url: URL) async throws -> IPAMetadata
+    func analyzeIPA(at url: URL) async throws -> IPAInspectionReport
 }
 
 // MARK: - Authentication & Anisette

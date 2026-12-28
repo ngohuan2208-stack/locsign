@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 public final class AppEnvironment: ObservableObject {
     public let logger: DiagnosticLogging
+    public let activityCenter: ActivityRecording
     public let keychain: KeychainStoring
     public let ipaProcessor: IPAProcessing
     public let accountService: AppleAccountProvider
@@ -17,6 +18,7 @@ public final class AppEnvironment: ObservableObject {
 
     public init(
         logger: DiagnosticLogging,
+        activityCenter: ActivityRecording,
         keychain: KeychainStoring,
         ipaProcessor: IPAProcessing,
         accountService: AppleAccountProvider,
@@ -29,6 +31,7 @@ public final class AppEnvironment: ObservableObject {
         sourceRepository: SourceRepositoryManaging
     ) {
         self.logger = logger
+        self.activityCenter = activityCenter
         self.keychain = keychain
         self.ipaProcessor = ipaProcessor
         self.accountService = accountService
@@ -43,8 +46,9 @@ public final class AppEnvironment: ObservableObject {
 
     public static func live() -> AppEnvironment {
         let logger = DiagnosticLogger()
+        let activityCenter = ActivityCenterService()
         let keychain = KeychainStore()
-        let ipaProcessor = IPAProcessor(logger: logger)
+        let ipaProcessor = IPAProcessor(logger: logger, activity: activityCenter)
         let accountService = AppleAccountService(keychain: keychain, logger: logger)
         let anisetteService = AnisetteService(logger: logger)
         let signingService = SigningService()
@@ -55,6 +59,7 @@ public final class AppEnvironment: ObservableObject {
 
         return AppEnvironment(
             logger: logger,
+            activityCenter: activityCenter,
             keychain: keychain,
             ipaProcessor: ipaProcessor,
             accountService: accountService,

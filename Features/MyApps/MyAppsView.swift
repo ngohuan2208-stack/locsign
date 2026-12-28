@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Tab 1 — My Apps
-/// Only displays verified managed app records. Expiration dates are never fabricated.
+/// Only displays verified managed app records. Certificate and provisioning expirations
+/// are displayed separately and are never inferred or fabricated.
 public struct MyAppsView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @State private var managedApps: [ManagedApp] = []
@@ -19,13 +20,29 @@ public struct MyAppsView: View {
                         headerSummaryCard
 
                         if managedApps.isEmpty {
-                            EmptyStateCard(
-                                systemImage: "app.badge.checkmark",
-                                title: "No Managed Applications",
-                                message: "LocSign only displays verified installed applications and real provisioning data. On-device signing and installation are planned for Phases 4–5.",
-                                badgeTitle: "Phase 1 Foundation",
-                                badgeColor: LocSignTheme.accentSecondary
-                            )
+                            GlassCard(padding: 22) {
+                                VStack(spacing: 12) {
+                                    LocSignAssets.States.noApps
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 76, height: 76)
+                                        .foregroundColor(LocSignTheme.accentSecondary)
+                                        .accessibilityHidden(true)
+
+                                    Text("No Managed Applications")
+                                        .font(.headline)
+                                        .foregroundColor(LocSignTheme.textPrimary)
+
+                                    Text("LocSign only displays verified installed applications with real certificate and provisioning expiration dates. Use the Install tab to inspect IPA archives safely.")
+                                        .font(.subheadline)
+                                        .foregroundColor(LocSignTheme.textSecondary)
+                                        .multilineTextAlignment(.center)
+
+                                    StatusBadge(title: "Verified Data Only", color: LocSignTheme.accentSecondary)
+                                        .padding(.top, 2)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
                         } else {
                             ForEach(managedApps) { app in
                                 appRowCard(app)
@@ -48,6 +65,20 @@ public struct MyAppsView: View {
                 }
             }
             .navigationTitle("My Apps")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    NavigationLink {
+                        ActivityCenterView()
+                    } label: {
+                        LocSignAssets.Icons.activityHistory
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 22, height: 22)
+                            .foregroundColor(LocSignTheme.accent)
+                    }
+                    .accessibilityLabel("Activity Center")
+                }
+            }
             .alert("Refresh Unavailable", isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } }
@@ -62,9 +93,10 @@ public struct MyAppsView: View {
     private var headerSummaryCard: some View {
         GlassCard {
             HStack(spacing: 14) {
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 28))
-                    .foregroundColor(LocSignTheme.accent)
+                LocSignAssets.logo
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 44, height: 44)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -91,7 +123,7 @@ public struct MyAppsView: View {
                         Text(app.name)
                             .font(.headline)
                             .foregroundColor(LocSignTheme.textPrimary)
-                        Text("\(app.bundleIdentifier) • v\(app.version)")
+                        Text("\(app.bundleIdentifier) • v\(app.version)" + (app.buildNumber.map { " (\($0))" } ?? ""))
                             .font(.caption)
                             .foregroundColor(LocSignTheme.textSecondary)
                     }
@@ -99,13 +131,31 @@ public struct MyAppsView: View {
                     StatusBadge(title: app.signingStatus.displayName, color: color(for: app.signingStatus))
                 }
 
-                if let expiration = app.provisioningExpirationDate {
-                    let remaining = Date.locSignFormattedRemaining(expiration.timeIntervalSinceNow)
-                    Text("Expires: \(expiration.locSignShortDateTime) (\(remaining))")
+                HStack {
+                    Text("Install: \(app.installationStatus.displayName)")
+                    Spacer()
+                    Text("Size: \(app.formattedFileSize())")
+                }
+                .font(.caption2)
+                .foregroundColor(LocSignTheme.textSecondary)
+
+                if let certExp = app.certificateExpirationDate {
+                    Text("Certificate expires: \(certExp.locSignShortDateTime)")
                         .font(.caption)
                         .foregroundColor(LocSignTheme.textSecondary)
                 } else {
-                    Text("Provisioning expiration: Not verified")
+                    Text("Certificate expiration: Not verified")
+                        .font(.caption)
+                        .foregroundColor(LocSignTheme.textSecondary)
+                }
+
+                if let profileExp = app.provisioningExpirationDate {
+                    let remaining = Date.locSignFormattedRemaining(profileExp.timeIntervalSinceNow)
+                    Text("Profile expires: \(profileExp.locSignShortDateTime) (\(remaining))")
+                        .font(.caption)
+                        .foregroundColor(LocSignTheme.textSecondary)
+                } else {
+                    Text("Provisioning profile expiration: Not verified")
                         .font(.caption)
                         .foregroundColor(LocSignTheme.textSecondary)
                 }
@@ -115,10 +165,10 @@ public struct MyAppsView: View {
 
     private func color(for status: AppSigningStatus) -> Color {
         switch status {
-        case .signed: return LocSignTheme.statusSuccess
-        case .expiringSoon, .refreshing: return LocSignTheme.statusWarning
-        case .expired, .failed: return LocSignTheme.statusError
-        case .unknown, .unsigned: return LocSignTheme.statusNeutral
+        case .signed, .installed: return LocSignTheme.statusSuccess
+        case .expiringSoon, .refreshRequired: return LocSignTheme.statusWarning
+        case .expired, .invalidSignature, .signingFailed: return LocSignTheme.statusError
+        case .notInstalled: return LocSignTheme.statusNeutral
         }
     }
 
@@ -126,11 +176,18 @@ public struct MyAppsView: View {
         await environment.logger.log(
             level: .info,
             category: "MyApps",
-            message: "Refresh All requested; lifecycle engine is scheduled for Phase 6."
+            message: "Refresh All requested; lifecycle engine requires verified signing/install integration."
+        )
+        await environment.activityCenter.record(
+            ActivityRecord(
+                taskType: .refreshStarted,
+                status: .warning,
+                summary: "Refresh All unavailable until signing & installation engine integration is completed."
+            )
         )
         alertMessage = LocSignError.notImplemented(
             feature: "Application refresh",
-            plannedPhase: "Phase 6"
+            plannedPhase: "Phase 5"
         ).localizedDescription
     }
 }
