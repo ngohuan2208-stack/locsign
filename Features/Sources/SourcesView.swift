@@ -108,16 +108,25 @@ public struct SourcesView: View {
     private func sourceCard(_ source: AppSource) -> some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.name).font(.headline).foregroundColor(LocSignTheme.textPrimary)
-                        if let subtitle = source.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+                NavigationLink {
+                    SourceCatalogView(source: source)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.name).font(.headline).foregroundColor(LocSignTheme.textPrimary)
+                            if let subtitle = source.subtitle, !subtitle.isEmpty {
+                                Text(subtitle).font(.caption).foregroundColor(LocSignTheme.textSecondary)
+                            }
                         }
+                        Spacer()
+                        StatusBadge(title: "\(source.apps.count) apps", color: LocSignTheme.accentSecondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(LocSignTheme.textSecondary)
                     }
-                    Spacer()
-                    StatusBadge(title: "\(source.apps.count) apps", color: LocSignTheme.accentSecondary)
                 }
+                .buttonStyle(.plain)
+
                 if let updated = source.lastUpdated {
                     Text("Updated \(updated.locSignShortDateTime)").font(.caption2).foregroundColor(LocSignTheme.textSecondary)
                 }
@@ -160,5 +169,87 @@ public struct SourcesView: View {
     private func remove(_ source: AppSource) async {
         try? await environment.sourceRepository.removeSource(id: source.id)
         sources = await environment.sourceRepository.loadSources()
+    }
+}
+
+/// Displays the catalog of apps inside an added AltStore-compatible JSON source.
+public struct SourceCatalogView: View {
+    public let source: AppSource
+    @State private var searchText = ""
+
+    public init(source: AppSource) {
+        self.source = source
+    }
+
+    private var filteredApps: [SourceAppEntry] {
+        guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return source.apps }
+        let q = searchText.lowercased()
+        return source.apps.filter {
+            $0.name.lowercased().contains(q) || $0.bundleIdentifier.lowercased().contains(q)
+        }
+    }
+
+    public var body: some View {
+        ZStack {
+            LocSignBackdrop()
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    if filteredApps.isEmpty {
+                        EmptyStateCard(
+                            systemImage: "tray",
+                            title: "No Apps Found",
+                            message: "This source returned no matching applications.",
+                            badgeTitle: "0 apps",
+                            badgeColor: LocSignTheme.statusNeutral
+                        )
+                    } else {
+                        ForEach(filteredApps) { app in
+                            GlassCard {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(app.name)
+                                            .font(.headline)
+                                            .foregroundColor(LocSignTheme.textPrimary)
+                                        Spacer()
+                                        if let ver = app.version ?? app.versions?.first?.version {
+                                            StatusBadge(title: "v\(ver)", color: LocSignTheme.accentSecondary)
+                                        }
+                                    }
+                                    if let dev = app.developerName, !dev.isEmpty {
+                                        Text(dev)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundColor(LocSignTheme.accentSecondary)
+                                    }
+                                    Text(app.bundleIdentifier)
+                                        .font(LocSignTypography.monospace)
+                                        .foregroundColor(LocSignTheme.textSecondary)
+                                    if let desc = app.localizedDescription, !desc.isEmpty {
+                                        Text(desc)
+                                            .font(.caption)
+                                            .foregroundColor(LocSignTheme.textSecondary)
+                                            .lineLimit(3)
+                                    }
+                                    if let rawURL = app.downloadURL ?? app.versions?.first?.downloadURL,
+                                       let url = URL(string: rawURL) {
+                                        let isHTTPS = url.scheme?.lowercased() == "https"
+                                        HStack(spacing: 6) {
+                                            LocSignPulseDot(isActive: isHTTPS, size: 7)
+                                            Text(isHTTPS ? "HTTPS URL Verified" : "Blocked (non-HTTPS URL)")
+                                                .font(.caption2)
+                                                .foregroundColor(isHTTPS ? LocSignTheme.statusSuccess : LocSignTheme.statusError)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(LocSignTheme.standardSpacing)
+            }
+        }
+        .navigationTitle(source.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "Search catalog")
     }
 }

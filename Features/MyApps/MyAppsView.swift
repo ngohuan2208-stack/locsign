@@ -20,7 +20,11 @@ public struct MyAppsView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         accountAndSlotDashboard
+                            .locSignEntrance(delay: 0.02)
+                        LocalVPNStatusCard()
+                            .locSignEntrance(delay: 0.06)
                         quickActionsRow
+                            .locSignEntrance(delay: 0.1)
 
                         if filteredApps.isEmpty {
                             GlassCard(padding: 20) {

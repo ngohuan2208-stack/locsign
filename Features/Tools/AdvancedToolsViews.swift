@@ -3,7 +3,10 @@ import SwiftUI
 /// Advanced Tools: Refresh Center, Signing Diagnostics, Task Manager, and Storage Manager.
 public struct RefreshCenterView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @State private var autoRefreshEnabled = true
     @State private var notice: String?
+    @State private var readiness: AutoRefreshReadiness?
+    @State private var isRunning = false
 
     public init() {}
 
@@ -12,31 +15,65 @@ public struct RefreshCenterView: View {
             LocSignBackdrop()
             ScrollView {
                 VStack(spacing: LocSignTheme.standardSpacing) {
+                    LocSignAnimatedHero(
+                        image: LocSignAssets.Heroes.activityRefresh,
+                        size: 92,
+                        cornerRadius: 22,
+                        glowColor: LocSignTheme.accentSecondary
+                    )
+
+                    LocalVPNStatusCard()
+
                     GlassCard {
-                        VStack(spacing: 12) {
-                            LocSignAssets.Heroes.activityRefresh
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 96, height: 96)
-                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            Text("No Apps Requiring Refresh")
-                                .font(.headline)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Toggle("Auto-Refresh on App Open", isOn: $autoRefreshEnabled)
+                                .tint(LocSignTheme.accent)
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundColor(LocSignTheme.textPrimary)
-                            Text("Refresh tracks verified provisioning expirations only. Never claims refresh succeeded without verification.")
+                                .onChange(of: autoRefreshEnabled) { newValue in
+                                    Task { await environment.autoRefreshService.setEnabled(newValue) }
+                                }
+
+                            Text("When enabled, LocSign checks LocalVPN, Apple Account, and Pairing status each time you open the app. Refresh only runs when all indicators are green.")
                                 .font(.caption)
                                 .foregroundColor(LocSignTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                            Button("Refresh All") {
-                                notice = LocSignError.notImplemented(feature: "Application refresh", plannedPhase: "Phase 5").localizedDescription
+
+                            if let r = readiness, !r.blockingReasons.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(r.blockingReasons, id: \.self) { reason in
+                                        HStack(spacing: 6) {
+                                            LocSignPulseDot(isActive: false, size: 6)
+                                            Text(reason)
+                                                .font(.caption2)
+                                                .foregroundColor(LocSignTheme.statusError)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button {
+                                Task { await runCheck() }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isRunning { LocSignSpinnerRing(size: 16, lineWidth: 2, color: .white) }
+                                    else { Image(systemName: "arrow.clockwise") }
+                                    Text(isRunning ? "Checking Prerequisites..." : "Check & Refresh Now")
+                                        .fontWeight(.semibold)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(LocSignTheme.accent)
+                            .disabled(isRunning)
                         }
-                        .frame(maxWidth: .infinity)
                     }
+
                     if let notice {
-                        GlassCard {
-                            Text(notice).font(.caption).foregroundColor(LocSignTheme.statusWarning)
+                        GlassCard(padding: 12) {
+                            Text(notice)
+                                .font(.caption)
+                                .foregroundColor(LocSignTheme.statusWarning)
                         }
                     }
                 }
@@ -45,6 +82,27 @@ public struct RefreshCenterView: View {
         }
         .navigationTitle("Refresh Center")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            autoRefreshEnabled = await environment.autoRefreshService.isEnabled()
+            readiness = await environment.autoRefreshService.evaluateReadiness()
+        }
+    }
+
+    private func runCheck() async {
+        isRunning = true
+        defer { isRunning = false }
+        readiness = await environment.autoRefreshService.evaluateReadiness()
+        let outcome = await environment.autoRefreshService.runIfEligible(trigger: "Manual")
+        switch outcome {
+        case .disabled:
+            notice = "Auto-refresh is disabled."
+        case let .skipped(reasons):
+            notice = "Skipped — prerequisites not met: \(reasons.joined(separator: "; "))."
+        case .noAppsDue:
+            notice = "All prerequisites green. No apps are currently due for refresh."
+        case let .failed(reason):
+            notice = reason
+        }
     }
 }
 

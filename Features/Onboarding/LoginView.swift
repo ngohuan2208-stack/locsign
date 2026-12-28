@@ -67,17 +67,12 @@ public struct LoginView: View {
 
     private var brandingHeader: some View {
         VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(LocSignTheme.accent.opacity(0.18))
-                    .frame(width: 108, height: 108)
-                LocSignAssets.Heroes.accountAuth
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 96, height: 96)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .accessibilityHidden(true)
-            }
+            LocSignAnimatedHero(
+                image: LocSignAssets.Heroes.accountAuth,
+                size: 102,
+                cornerRadius: 26,
+                glowColor: LocSignTheme.accentSecondary
+            )
 
             VStack(spacing: 4) {
                 Text("LocSign")
@@ -94,6 +89,7 @@ public struct LoginView: View {
             )
         }
         .padding(.top, 8)
+        .locSignEntrance(delay: 0.02)
     }
 
     private var signInCard: some View {

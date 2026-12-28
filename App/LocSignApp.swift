@@ -5,16 +5,20 @@ import SwiftUI
 /// WStudio / Huân Ngô (wioos28)
 @main
 struct LocSignApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var environment = AppEnvironment.live()
     @StateObject private var coordinator = AppCoordinator()
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if coordinator.hasCompletedOnboarding {
-                    RootTabView()
-                } else {
+                switch coordinator.currentBootstrapState {
+                case .needsLogin:
                     LoginView()
+                case .readyToReinstall:
+                    ReinstallBootstrapView()
+                case .completed:
+                    RootTabView()
                 }
             }
             .environmentObject(environment)
@@ -27,6 +31,14 @@ struct LocSignApp: App {
                     category: "App",
                     message: "LocSign v\(info.appVersion) (\(info.appBuild)) launched."
                 )
+                await environment.autoRefreshService.runIfEligible(trigger: "Launch")
+            }
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase == .active {
+                    Task {
+                        await environment.autoRefreshService.runIfEligible(trigger: "Foreground")
+                    }
+                }
             }
         }
     }

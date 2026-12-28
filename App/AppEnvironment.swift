@@ -18,6 +18,8 @@ public final class AppEnvironment: ObservableObject {
     public let deviceInstaller: DeviceInstalling
     public let sourceRepository: SourceRepositoryManaging
     public let appRepository: ManagedAppRepositoryManaging
+    public let vpnMonitor: LocalVPNMonitoring
+    public let autoRefreshService: AutoRefreshService
 
     public init(
         logger: DiagnosticLogging,
@@ -34,7 +36,9 @@ public final class AppEnvironment: ObservableObject {
         pairingService: PairingManaging,
         deviceInstaller: DeviceInstalling,
         sourceRepository: SourceRepositoryManaging,
-        appRepository: ManagedAppRepositoryManaging
+        appRepository: ManagedAppRepositoryManaging,
+        vpnMonitor: LocalVPNMonitoring,
+        autoRefreshService: AutoRefreshService
     ) {
         self.logger = logger
         self.activityCenter = activityCenter
@@ -51,6 +55,8 @@ public final class AppEnvironment: ObservableObject {
         self.deviceInstaller = deviceInstaller
         self.sourceRepository = sourceRepository
         self.appRepository = appRepository
+        self.vpnMonitor = vpnMonitor
+        self.autoRefreshService = autoRefreshService
     }
 
     public static func live() -> AppEnvironment {
@@ -68,6 +74,16 @@ public final class AppEnvironment: ObservableObject {
         let installerService = DeviceInstallerService()
         let sourceRepository = SourceRepositoryService(logger: logger)
         let appRepository = ManagedAppRepository()
+        let vpnMonitor = LocalVPNMonitorService()
+        let autoRefreshService = AutoRefreshService(
+            vpnMonitor: vpnMonitor,
+            accountService: accountService,
+            pairingService: pairingService,
+            deviceInstaller: installerService,
+            appRepository: appRepository,
+            activityCenter: activityCenter,
+            logger: logger
+        )
 
         return AppEnvironment(
             logger: logger,
@@ -84,7 +100,9 @@ public final class AppEnvironment: ObservableObject {
             pairingService: pairingService,
             deviceInstaller: installerService,
             sourceRepository: sourceRepository,
-            appRepository: appRepository
+            appRepository: appRepository,
+            vpnMonitor: vpnMonitor,
+            autoRefreshService: autoRefreshService
         )
     }
 }
