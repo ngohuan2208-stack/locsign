@@ -67,10 +67,10 @@ public actor VynexIntegrationService {
         let url = try URLValidator.validateRemoteURL(Self.latestReleaseEndpoint, allowHTTP: false)
         let (data, response) = try await session.data(from: url)
         guard let http = response as? HTTPURLResponse else {
-            throw LocSignError.networkUnavailable(reason: "Non-HTTP response from GitHub Releases API.")
+            throw LocSignError.downloadFailed(statusCode: nil, reason: "Non-HTTP response from GitHub Releases API.")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw LocSignError.networkUnavailable(reason: "GitHub API returned HTTP \(http.statusCode) for VYNEX.")
+            throw LocSignError.downloadFailed(statusCode: http.statusCode, reason: "GitHub API returned HTTP \(http.statusCode) for VYNEX.")
         }
         let decoder = JSONDecoder()
         return try decoder.decode(VynexReleaseInfo.self, from: data)
@@ -81,16 +81,16 @@ public actor VynexIntegrationService {
     public func downloadIPA(asset: VynexReleaseAsset) async throws -> URL {
         let validatedURL = try URLValidator.validateRemoteURL(asset.downloadURL.absoluteString, allowHTTP: false)
         guard asset.name.lowercased().hasSuffix(".ipa") else {
-            throw LocSignError.invalidIPA(reason: "Selected VYNEX asset is not an .ipa file.")
+            throw LocSignError.invalidArchive(reason: "Selected VYNEX asset is not an .ipa file.")
         }
         guard asset.size <= Self.maxIPASizeBytes else {
-            throw LocSignError.invalidIPA(reason: "VYNEX asset exceeds maximum allowed size (250 MB).")
+            throw LocSignError.fileTooLarge(bytes: asset.size, limitBytes: Self.maxIPASizeBytes)
         }
 
         let (tempURL, response) = try await session.download(from: validatedURL)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw LocSignError.networkUnavailable(reason: "Failed to download VYNEX IPA (HTTP \(status)).")
+            let status = (response as? HTTPURLResponse)?.statusCode
+            throw LocSignError.downloadFailed(statusCode: status, reason: "Failed to download VYNEX IPA.")
         }
 
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -105,7 +105,7 @@ public actor VynexIntegrationService {
         let actualSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         guard actualSize > 0, actualSize <= Self.maxIPASizeBytes else {
             try? FileManager.default.removeItem(at: tempURL)
-            throw LocSignError.invalidIPA(reason: "Downloaded VYNEX IPA size is invalid (\(actualSize) bytes).")
+            throw LocSignError.fileTooLarge(bytes: actualSize, limitBytes: Self.maxIPASizeBytes)
         }
 
         if FileManager.default.fileExists(atPath: destinationURL.path) {

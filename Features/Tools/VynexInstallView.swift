@@ -282,7 +282,7 @@ public struct VynexInstallView: View {
             }
 
             await environment.activityCenter.record(
-                ActivityRecord(taskType: .ipaImported, status: .success, summary: "Downloaded VYNEX \(release?.tagName ?? "") (\(asset.name))")
+                ActivityRecord(taskType: .ipaImported, status: .succeeded, summary: "Downloaded VYNEX \(release?.tagName ?? "") (\(asset.name))")
             )
             await environment.taskManager.finish(id: taskID, state: .completed)
             statusMessage = l10n.language == .vietnamese
