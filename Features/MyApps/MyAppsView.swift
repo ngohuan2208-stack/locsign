@@ -259,11 +259,29 @@ public struct MyAppsView: View {
                     .lineLimit(1)
                 if let exp = app.provisioningExpirationDate {
                     Text("Profile: \(Date.locSignFormattedRemaining(exp.timeIntervalSinceNow))")
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(expirationColor(for: exp))
+                }
+                if let certExp = app.certificateExpirationDate {
+                    Text("Cert: \(Date.locSignFormattedRemaining(certExp.timeIntervalSinceNow))")
                         .font(.caption2)
-                        .foregroundColor(LocSignTheme.textSecondary)
+                        .foregroundColor(expirationColor(for: certExp))
+                }
+                if app.provisioningExpirationDate == nil && app.certificateExpirationDate == nil {
+                    Text(l10n.language == .vietnamese ? "Hạn dùng: Chưa xác minh" : "Expires: Not verified")
+                        .font(.caption2)
+                        .foregroundColor(LocSignTheme.textSecondary.opacity(0.85))
                 }
             }
         }
+    }
+
+    private func expirationColor(for date: Date) -> Color {
+        let remaining = date.timeIntervalSinceNow
+        if remaining <= 0 { return LocSignTheme.statusError }
+        if remaining <= 24 * 3600 { return LocSignTheme.statusError }
+        if remaining <= 3 * 24 * 3600 { return LocSignTheme.statusWarning }
+        return LocSignTheme.statusSuccess
     }
 
     private func color(for status: AppSigningStatus) -> Color {

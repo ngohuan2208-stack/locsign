@@ -96,8 +96,8 @@ public final class LocalizationManager: ObservableObject {
         "pairing.guide_title": "How to Pair on iOS 27+",
         "pairing.guide_step1": "1. Open iOS Settings.",
         "pairing.guide_step2": "2. Go to Privacy & Security → Developer Mode.",
-        "pairing.guide_step3": "3. Tap Pair Device and wait for the 6-digit code.",
-        "pairing.guide_step4": "4. Return here and enter the 6-digit code below.",
+        "pairing.guide_step3": "3. Choose the AirLoc / LocSign host advertised by the app.",
+        "pairing.guide_step4": "4. Enter the 6-digit code shown by the app into iOS Settings (requires RemotePairing host integration).",
         "pairing.have_file_toggle": "Have a computer pairing file instead? (Advanced)",
 
         // Settings
@@ -177,8 +177,8 @@ public final class LocalizationManager: ObservableObject {
         "pairing.guide_title": "Hướng dẫn ghép nối trên iOS 27+",
         "pairing.guide_step1": "1. Mở ứng dụng Cài đặt (Settings) trên iPhone.",
         "pairing.guide_step2": "2. Vào Quyền riêng tư & Bảo mật → Chế độ nhà phát triển.",
-        "pairing.guide_step3": "3. Bấm Ghép nối thiết bị và chờ mã xác thực 6 số.",
-        "pairing.guide_step4": "4. Quay lại đây và nhập mã 6 số bên dưới.",
+        "pairing.guide_step3": "3. Chọn host AirLoc / LocSign do ứng dụng phát ra trong Cài đặt.",
+        "pairing.guide_step4": "4. Nhập mã 6 số do ứng dụng hiển thị vào Cài đặt iOS (cần tích hợp RemotePairing host thật).",
         "pairing.have_file_toggle": "Bạn có sẵn file ghép nối từ máy tính? (Nâng cao)",
 
         // Settings

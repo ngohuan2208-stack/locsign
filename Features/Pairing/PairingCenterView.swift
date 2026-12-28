@@ -117,24 +117,15 @@ public struct PairingCenterView: View {
                                     .tint(LocSignTheme.accentSecondary)
 
                                     HStack(spacing: 8) {
-                                        TextField("6-digit code", text: $pairCode)
-                                            .keyboardType(.numberPad)
-                                            .font(.body.monospacedDigit())
-                                            .padding(10)
-                                            .background(LocSignTheme.backgroundPrimary.opacity(0.75))
-                                            .cornerRadius(LocSignTheme.cornerRadiusSmall)
-                                            .onChange(of: pairCode) { newValue in
-                                                pairCode = String(newValue.filter(\.isNumber).prefix(6))
-                                            }
-                                        Button(l10n.t("login.verify_code")) {
-                                            pairCode = ""
-                                            isError = true
-                                            feedbackMessage = "iOS 27 on-device pairing requires privileged OS pairing transport not yet available in the standard sandbox. No fake pairing record was created."
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(LocSignTheme.accent)
-                                        .disabled(pairCode.count < 6)
+                                        LocSignPulseDot(isActive: false, size: 7)
+                                        Text("RemotePairing host (_remotepairing._tcp) is not yet integrated — no fake 6-digit code is shown.")
+                                            .font(.caption2)
+                                            .foregroundColor(LocSignTheme.statusWarning)
                                     }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
                                 }
                             }
                             .transition(.move(edge: .bottom).combined(with: .opacity))

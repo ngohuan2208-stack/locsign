@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// AirLoc Companion Installer Wizard:
 /// 1. Verify Apple ID session (real C SRP-6a + Anisette v3).
@@ -146,33 +147,33 @@ public struct AirLocInstallerView: View {
 
                 if osMode.isAutoPairingEligible {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Settings → Privacy & Security → Developer Mode → Pair Device, then enter the 6-digit code:")
+                        Text("Settings → Privacy & Security → Developer Mode → select the AirLoc host, then enter the 6-digit code displayed by AirLoc.")
                             .font(.caption2)
                             .foregroundColor(LocSignTheme.textPrimary)
-                        HStack(spacing: 8) {
-                            TextField("6-digit pair code", text: $developerPairCode)
-                                .keyboardType(.numberPad)
-                                .font(.body.monospacedDigit())
-                                .padding(10)
-                                .background(LocSignTheme.backgroundPrimary.opacity(0.75))
-                                .cornerRadius(LocSignTheme.cornerRadiusSmall)
-                                .onChange(of: developerPairCode) { newValue in
-                                    let digits = newValue.filter(\.isNumber)
-                                    developerPairCode = String(digits.prefix(6))
-                                }
 
-                            Button("Submit") {
-                                submitDeveloperPairCode()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(LocSignTheme.accent)
-                            .disabled(developerPairCode.count < 6)
-                        }
-                        if let pairFeedback {
-                            Text(pairFeedback)
+                        HStack(spacing: 8) {
+                            LocSignPulseDot(isActive: false, size: 7)
+                            Text("RemotePairing host (_remotepairing._tcp) not yet integrated — no fake 6-digit PIN is generated.")
                                 .font(.caption2)
                                 .foregroundColor(LocSignTheme.statusWarning)
                         }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
+
+                        Button {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            Label("Open iOS Settings", systemImage: "gearshape.fill")
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(LocSignTheme.accentSecondary)
                     }
                 } else {
                     NavigationLink {
