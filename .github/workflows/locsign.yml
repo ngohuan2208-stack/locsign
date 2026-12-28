@@ -115,11 +115,11 @@ jobs:
           mkdir -p Vendor/IDevice /tmp/idevice-dl
           curl -fsSL "https://github.com/jkcoxson/idevice/releases/download/v0.1.68/idevice-xcframework-v0.1.68.zip" -o /tmp/idevice.zip
           unzip -qo /tmp/idevice.zip -d /tmp/idevice-dl
-          # Move IDevice.xcframework and plist.xcframework to flat Vendor/IDevice/
-          find /tmp/idevice-dl -maxdepth 3 -name "IDevice.xcframework" -exec mv {} Vendor/IDevice/ \;
-          find /tmp/idevice-dl -maxdepth 3 -name "plist.xcframework" -exec mv {} Vendor/IDevice/ \;
+          mv /tmp/idevice-dl/swift/IDevice.xcframework Vendor/IDevice/ 2>/dev/null || find /tmp/idevice-dl -maxdepth 4 -type d -name "IDevice.xcframework" -prune -exec mv {} Vendor/IDevice/ \;
+          mv /tmp/idevice-dl/swift/plist.xcframework Vendor/IDevice/ 2>/dev/null || find /tmp/idevice-dl -maxdepth 4 -type d -name "plist.xcframework" -prune -exec mv {} Vendor/IDevice/ \;
           rm -rf /tmp/idevice.zip /tmp/idevice-dl
           ls -la Vendor/IDevice
+          ls -la Vendor/IDevice/IDevice.xcframework
 
       - name: Install XcodeGen & generate project
         run: |
