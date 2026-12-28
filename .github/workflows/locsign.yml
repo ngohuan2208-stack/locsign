@@ -32,7 +32,7 @@ concurrency:
 jobs:
   locsign:
     name: Build, Test & Release
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 20
 
     steps:
