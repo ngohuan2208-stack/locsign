@@ -147,9 +147,12 @@ public struct LoginView: View {
     private var twoFactorCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Two-Factor Verification")
-                    .font(LocSignTypography.sectionHeader)
-                    .foregroundColor(LocSignTheme.textPrimary)
+                HStack(spacing: 8) {
+                    LocSignPulseDot(isActive: true, activeColor: LocSignTheme.statusWarning, size: 8)
+                    Text("Two-Factor Verification")
+                        .font(LocSignTypography.sectionHeader)
+                        .foregroundColor(LocSignTheme.textPrimary)
+                }
                 Text("Enter the 6-digit verification code sent to your trusted device.")
                     .font(.caption)
                     .foregroundColor(LocSignTheme.textSecondary)
@@ -157,26 +160,63 @@ public struct LoginView: View {
                 TextField("6-digit code", text: $twoFactorCode)
                     .textContentType(.oneTimeCode)
                     .keyboardType(.numberPad)
+                    .font(.title3.monospacedDigit().weight(.semibold))
+                    .multilineTextAlignment(.center)
                     .padding(12)
                     .background(LocSignTheme.backgroundPrimary.opacity(0.75))
                     .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                    .onChange(of: twoFactorCode) { newValue in
+                        let digits = newValue.filter(\.isNumber)
+                        if digits.count > 6 {
+                            twoFactorCode = String(digits.prefix(6))
+                        } else if digits != newValue {
+                            twoFactorCode = digits
+                        }
+                    }
 
                 HStack(spacing: 10) {
-                    Button("Verify Code") {
+                    Button {
                         Task { await attemptTwoFactor() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSubmitting { ProgressView().tint(.white) }
+                            Text("Verify Code")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(LocSignTheme.accent)
-                    .disabled(isSubmitting || twoFactorCode.trimmingCharacters(in: .whitespaces).count < 6)
+                    .disabled(isSubmitting || twoFactorCode.count < 6)
+
+                    Button("Resend") {
+                        Task {
+                            errorMessage = nil
+                            do {
+                                try await environment.twoFactorService.requestResendCode()
+                                infoMessage = "Verification code resent to your trusted device."
+                            } catch {
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(LocSignTheme.accentSecondary)
+                    .disabled(isSubmitting)
 
                     Button("Cancel", role: .cancel) {
-                        authState = .signedOut
-                        twoFactorCode = ""
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            authState = .signedOut
+                            twoFactorCode = ""
+                            infoMessage = nil
+                        }
                     }
                     .buttonStyle(.bordered)
                 }
             }
         }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var anisetteConfigurationCard: some View {

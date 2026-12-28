@@ -26,7 +26,10 @@ public struct AppleAccountCenterView: View {
                     heroHeader
                     slotOverviewCard
                     signInCard
-                    twoFactorCard
+                    if authState == .awaitingTwoFactor {
+                        twoFactorCard
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                     NavigationLink {
                         AnisetteCenterView()
                     } label: {
@@ -194,18 +197,53 @@ public struct AppleAccountCenterView: View {
                 Text("Two-Factor Authentication")
                     .font(LocSignTypography.sectionHeader)
                     .foregroundColor(LocSignTheme.textPrimary)
+                Text("Enter the 6-digit verification code sent to your trusted device.")
+                    .font(.caption)
+                    .foregroundColor(LocSignTheme.textSecondary)
+
+                TextField("6-digit code", text: $twoFactorCode)
+                    .textContentType(.oneTimeCode)
+                    .keyboardType(.numberPad)
+                    .padding(10)
+                    .background(LocSignTheme.backgroundPrimary.opacity(0.65))
+                    .cornerRadius(LocSignTheme.cornerRadiusSmall)
+                    .onChange(of: twoFactorCode) { newValue in
+                        let digits = newValue.filter(\.isNumber)
+                        if digits.count > 6 {
+                            twoFactorCode = String(digits.prefix(6))
+                        } else if digits != newValue {
+                            twoFactorCode = digits
+                        }
+                    }
+
                 HStack(spacing: 10) {
-                    TextField("6-digit code", text: $twoFactorCode)
-                        .keyboardType(.numberPad)
-                        .padding(10)
-                        .background(LocSignTheme.backgroundPrimary.opacity(0.65))
-                        .cornerRadius(LocSignTheme.cornerRadiusSmall)
                     Button("Verify") {
                         Task { await attemptTwoFactor() }
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(LocSignTheme.accent)
+                    .disabled(twoFactorCode.count < 6)
+
+                    Button("Resend") {
+                        Task {
+                            do {
+                                try await environment.twoFactorService.requestResendCode()
+                                statusBanner = "Requested a new verification code."
+                            } catch {
+                                errorBanner = error.localizedDescription
+                            }
+                        }
+                    }
                     .buttonStyle(.bordered)
                     .tint(LocSignTheme.accentSecondary)
-                    .disabled(twoFactorCode.count < 6)
+
+                    Button("Cancel", role: .cancel) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            authState = .signedOut
+                            twoFactorCode = ""
+                        }
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
         }
