@@ -12,6 +12,9 @@ public enum URLValidator {
               !host.isEmpty else {
             throw LocSignError.invalidURL(rawValue)
         }
+        if components.user != nil || components.password != nil {
+            throw LocSignError.invalidURL("URLs must not embed credentials.")
+        }
 
         if scheme == "https" {
             guard let url = components.url else {

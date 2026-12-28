@@ -428,12 +428,25 @@ public final class GSASRPClient: Sendable {
             throw LocSignError.authenticationFailed(reason: "GSA init response is missing SRP challenge parameters.")
         }
 
-        let derivedPassword = try Self.derivePasswordKey(
+        guard !salt.isEmpty, salt.count <= 256 else {
+            throw LocSignError.authenticationFailed(reason: "GSA init returned an invalid salt length.")
+        }
+        guard iterations >= 1, iterations <= 1_000_000 else {
+            throw LocSignError.authenticationFailed(reason: "GSA init returned unsafe PBKDF2 iteration count.")
+        }
+        guard !cookie.isEmpty else {
+            throw LocSignError.authenticationFailed(reason: "GSA init returned an empty session cookie.")
+        }
+
+        var derivedPassword = try Self.derivePasswordKey(
             password: password,
             salt: salt,
             iterations: iterations,
             protocolName: protocolName
         )
+        defer {
+            derivedPassword.resetBytes(in: 0..<derivedPassword.count)
+        }
 
         let proofs = try Self.computeClientProofs(
             appleID: normalizedID,
@@ -467,24 +480,33 @@ public final class GSASRPClient: Sendable {
             throw LocSignError.authenticationFailed(reason: em)
         }
 
-        if let serverM2 = completeBody["M2"] as? Data {
-            guard Self.constantTimeEqual(serverM2, proofs.expectedM2) else {
-                throw LocSignError.authenticationFailed(reason: "Server SRP proof verification (M2) failed.")
-            }
+        // Strict mutual authentication: M2 MUST be present and match in constant time.
+        guard let serverM2 = completeBody["M2"] as? Data else {
+            throw LocSignError.authenticationFailed(reason: "Server did not return SRP proof M2.")
+        }
+        guard Self.constantTimeEqual(serverM2, proofs.expectedM2) else {
+            throw LocSignError.authenticationFailed(reason: "Server SRP proof verification (M2) failed.")
         }
 
         var adsid = ""
         var idmsToken = ""
         var sessionKeyBase64: String?
 
-        if let spd = completeBody["spd"] as? Data,
-           let decrypted = try? Self.decryptSPD(spd, sessionKeyK: proofs.sessionKeyK),
-           let plist = try? PropertyListSerialization.propertyList(from: decrypted, options: [], format: nil) as? [String: Any] {
-            adsid = (plist["adsid"] as? String) ?? ""
-            idmsToken = (plist["GsIdmsToken"] as? String) ?? ""
-            if let sk = plist["sk"] as? Data {
-                sessionKeyBase64 = sk.base64EncodedString()
-            }
+        guard let spd = completeBody["spd"] as? Data else {
+            throw LocSignError.authenticationFailed(reason: "GSA response is missing encrypted session payload (spd).")
+        }
+        let decrypted = try Self.decryptSPD(spd, sessionKeyK: proofs.sessionKeyK)
+        guard let plist = try PropertyListSerialization.propertyList(from: decrypted, options: [], format: nil) as? [String: Any] else {
+            throw LocSignError.authenticationFailed(reason: "Decrypted GSA spd payload is not a valid plist.")
+        }
+        adsid = (plist["adsid"] as? String) ?? ""
+        idmsToken = (plist["GsIdmsToken"] as? String) ?? ""
+        if let sk = plist["sk"] as? Data {
+            sessionKeyBase64 = sk.base64EncodedString()
+        }
+
+        guard !adsid.isEmpty && !idmsToken.isEmpty else {
+            throw LocSignError.authenticationFailed(reason: "Apple authenticated the request but did not return an IDMS session token.")
         }
 
         let authSession = GSAAuthSession(
@@ -500,9 +522,6 @@ public final class GSASRPClient: Sendable {
             return .twoFactorRequired(pendingSession: authSession, anisette: anisette)
         }
 
-        guard !adsid.isEmpty && !idmsToken.isEmpty else {
-            throw LocSignError.authenticationFailed(reason: "Apple authenticated the request but did not return an IDMS session token.")
-        }
         return .authenticated(authSession)
     }
 

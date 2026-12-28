@@ -15,6 +15,14 @@ public enum Redactor {
         "x-apple-i-md-lu",
         "x-mme-device-id",
         "private key",
+        "hostprivatekey",
+        "rootprivatekey",
+        "x-apple-identity-token",
+        "gsidmstoken",
+        "idmstoken",
+        "adsid",
+        "sessionkey",
+        "otp",
         "2fa",
         "verification code"
     ]
