@@ -17,12 +17,19 @@ public struct AnisetteCenterView: View {
 
             ScrollView {
                 VStack(spacing: LocSignTheme.standardSpacing) {
+                    LocSignAnimatedHero(
+                        image: LocSignAssets.Heroes.anisetteNode,
+                        size: 92,
+                        cornerRadius: 22,
+                        glowColor: LocSignTheme.accentSecondary
+                    )
+
                     GlassCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Add Anisette Endpoint")
                                 .font(LocSignTypography.sectionHeader)
                                 .foregroundColor(LocSignTheme.textPrimary)
-                            Text("No private endpoints are hardcoded. Only add HTTPS servers you explicitly trust.")
+                            Text("LocSign includes default HTTPS presets with automatic fallback. You can also add any trusted custom HTTPS Anisette v3 server below.")
                                 .font(.caption)
                                 .foregroundColor(LocSignTheme.textSecondary)
 

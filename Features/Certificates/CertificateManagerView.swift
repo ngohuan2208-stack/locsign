@@ -23,6 +23,13 @@ public struct CertificateManagerView: View {
 
             ScrollView {
                 VStack(spacing: LocSignTheme.standardSpacing) {
+                    LocSignAnimatedHero(
+                        image: LocSignAssets.Heroes.certManager,
+                        size: 90,
+                        cornerRadius: 22,
+                        glowColor: LocSignTheme.accentSecondary
+                    )
+
                     Picker("Filter", selection: $selectedFilter) {
                         ForEach(ExpirationFilter.allCases) { filter in
                             Text(filter.rawValue).tag(filter)

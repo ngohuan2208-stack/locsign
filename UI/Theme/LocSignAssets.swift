@@ -18,6 +18,8 @@ public enum LocSignAssets {
         public static let activityRefresh = Image("HeroActivityRefresh")
         public static let localVPN = Image("HeroLocalVPN")
         public static let reinstallBootstrap = Image("HeroReinstallBootstrap")
+        public static let anisetteNode = Image("HeroAnisetteNode")
+        public static let certManager = Image("HeroCertManager")
     }
 
     // Legacy feature icons (from v0.1.0)
