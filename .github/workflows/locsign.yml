@@ -152,7 +152,6 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             DEVELOPMENT_TEAM="" \
-            -quiet \
             build
 
       - name: Package IPA, ZIP, checksums & metadata
