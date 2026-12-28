@@ -1,0 +1,56 @@
+# Xcode & macOS
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xccheckout
+*.scm
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcarchive
+*.app
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+# Signing, Credentials & Pairing (NEVER commit)
+*.mobileprovision
+*.p12
+*.cer
+*.pem
+*.key
+*.crt
+*.keystore
+*.mobiledevicepairing
+*pairing*.plist
+.env
+.env.*
+Secrets.plist
+secrets.json
+anisette_config.local.json
+
+# Editors & IDE
+.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# Temporary & Logs
+*.log
+tmp/
+temp/

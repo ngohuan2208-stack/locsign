@@ -1,0 +1,73 @@
+name: Release Unsigned IPA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    name: Publish GitHub Release
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LocSign-unsigned-ipa
+          path: release-assets
+
+      - name: Verify checksum and prepare notes
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          ls -la release-assets
+          cd release-assets
+          shasum -a 256 -c LocSign-unsigned.ipa.sha256 || sha256sum -c LocSign-unsigned.ipa.sha256
+          cd - >/dev/null
+          cat > release-notes.md <<EOF
+          ## LocSign ${TAG} (Unsigned Build)
+
+          > **Note:** This release contains an **unsigned** IPA archive (\`LocSign-unsigned.ipa\`). It must be signed with a valid Apple developer certificate before installation on an iOS device.
+
+          See \`IMPLEMENTATION_STATUS.md\` for exact details on implemented features and pending phases.
+
+          ### Checksum (SHA-256)
+          \`\`\`
+          $(cat release-assets/LocSign-unsigned.ipa.sha256)
+          \`\`\`
+          EOF
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.meta.outputs.tag }}" \
+            release-assets/LocSign-unsigned.ipa \
+            release-assets/LocSign-unsigned.ipa.sha256 \
+            --title "LocSign ${{ steps.meta.outputs.tag }}" \
+            --notes-file release-notes.md \
+            --prerelease

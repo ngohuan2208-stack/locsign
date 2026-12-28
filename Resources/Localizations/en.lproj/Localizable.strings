@@ -1,0 +1,9 @@
+/* LocSign English Localizations (Phase 1) */
+
+"app.name" = "LocSign";
+"app.tagline" = "Sign locally. Install freely.";
+
+"tab.my_apps" = "My Apps";
+"tab.install" = "Install";
+"tab.sources" = "Sources";
+"tab.settings" = "Settings";

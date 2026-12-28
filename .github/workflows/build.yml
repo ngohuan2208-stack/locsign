@@ -1,0 +1,122 @@
+name: Build Unsigned IPA
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/**"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build LocSign-unsigned.ipa
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select newest compatible Xcode
+        run: |
+          echo "Available Xcode installations:"
+          ls -d /Applications/Xcode*.app || true
+          echo "Selected Xcode:"
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Validate project.yml
+        run: |
+          test -f project.yml
+          python3 -c "import sys; data=open('project.yml').read(); assert 'com.wstudio.locsign' in data, 'Missing bundle ID'; assert '16.0' in data, 'Missing iOS 16.0 target'"
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Verify generated project and schemes
+        run: xcodebuild -project LocSign.xcodeproj -list
+
+      - name: Build unsigned generic iOS app
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project LocSign.xcodeproj \
+            -scheme LocSign \
+            -configuration Unsigned \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            clean build
+
+      - name: Package LocSign-unsigned.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Unsigned-iphoneos/LocSign.app"
+          test -d "${APP_PATH}"
+          rm -rf build/ipa_staging build/LocSign-unsigned.ipa
+          mkdir -p build/ipa_staging/Payload
+          cp -R "${APP_PATH}" build/ipa_staging/Payload/LocSign.app
+          cd build/ipa_staging
+          zip -r -y ../LocSign-unsigned.ipa Payload
+          cd - >/dev/null
+          ls -lh build/LocSign-unsigned.ipa
+          shasum -a 256 build/LocSign-unsigned.ipa > build/LocSign-unsigned.ipa.sha256
+          cat build/LocSign-unsigned.ipa.sha256
+
+      - name: Validate IPA structure
+        run: |
+          set -euo pipefail
+          IPA="build/LocSign-unsigned.ipa"
+          test -f "${IPA}"
+          unzip -t "${IPA}"
+          unzip -l "${IPA}" | grep -q "Payload/LocSign.app/Info.plist"
+          unzip -l "${IPA}" | grep -q "Payload/LocSign.app/LocSign"
+          PLIST_TMP=$(mktemp)
+          trap 'rm -f "${PLIST_TMP}"' EXIT
+          unzip -p "${IPA}" "Payload/LocSign.app/Info.plist" > "${PLIST_TMP}"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${PLIST_TMP}")
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${PLIST_TMP}")
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_TMP}")
+          echo "Bundle ID: ${BUNDLE_ID}"
+          echo "MinimumOSVersion: ${MIN_OS}"
+          echo "Version: ${VERSION}"
+          test "${BUNDLE_ID}" = "com.wstudio.locsign"
+          test "${MIN_OS}" = "16.0"
+          echo "IPA structural validation passed (note: archive is UNSIGNED and must be signed before device install)."
+
+      - name: Upload LocSign-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocSign-unsigned-ipa
+          path: |
+            build/LocSign-unsigned.ipa
+            build/LocSign-unsigned.ipa.sha256
+          retention-days: 14
+          if-no-files-found: error
